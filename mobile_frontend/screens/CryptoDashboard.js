@@ -11,18 +11,19 @@ import { BottomNav } from '../components/BottomNav';
 export default function CryptoDashboard({ route }) {
     const { username, wallet_address } = route.params || {};
 
+    const DashboardHeader = (
+        <>
+            <AccountHeader username={username} />
+            <BalanceCard wallet={wallet_address} />
+            <TrendingSection />
+        </>
+    );
+
     return (
         <View className="flex-1 bg-[#0F1B2D]">
             <SafeAreaView className="flex-1">
-                <ScrollView
-                    className="flex-1"
-                    contentContainerStyle={{ paddingBottom: 100 }}
-                >
-                    <AccountHeader username={username} />
-                    <BalanceCard wallet={wallet_address} />
-                    <TrendingSection />
-                    <ExploreSection />
-                </ScrollView>
+                <ExploreSection listHeader={DashboardHeader} />
+
                 <BottomNav />
             </SafeAreaView>
         </View>

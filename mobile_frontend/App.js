@@ -1,10 +1,10 @@
 import { StyleSheet } from 'react-native';
 import {createStackNavigator} from "@react-navigation/stack";
 import {NavigationContainer} from "@react-navigation/native";
-import Login from "./Screens/Login";
-import Register from "./Screens/Register";
-import CryptoDashboard from "./Screens/CryptoDashboard";
-import BiometricTest from "./Screens/BiometricTest";
+import Login from "./screens/Login";
+import Register from "./screens/Register";
+import CryptoDashboard from "./screens/CryptoDashboard";
+import BiometricTest from "./screens/BiometricTest";
 
 const Stack = createStackNavigator();
 

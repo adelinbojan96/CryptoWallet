@@ -23,7 +23,7 @@ export default function Login({navigation}) {
 
         const payload = {
             username: username,
-            password: password
+            password: password,
         }
         try {
             const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'login/', {
@@ -34,10 +34,11 @@ export default function Login({navigation}) {
                 body: JSON.stringify(payload),
             });
             const data = await response.json();
+            const wallet_address = data.wallet_address;
             if (response.ok) {
                 if(data.username === username) {
                     console.log("Login successful:", data);
-                    navigation.navigate('CryptoDashboard');
+                    navigation.navigate('CryptoDashboard', {username, wallet_address});
                 } else {
                     alert("Invalid credentials. Please try again.");
                 }
