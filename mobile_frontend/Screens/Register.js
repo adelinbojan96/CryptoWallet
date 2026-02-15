@@ -1,0 +1,240 @@
+import React, { useState, useEffect, useRef } from "react";
+import {
+    StyleSheet,
+    View,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    Image,
+    Keyboard,
+    TouchableWithoutFeedback,
+    ScrollView,
+    Alert,
+    Dimensions,
+    Modal
+} from "react-native";
+
+import 'react-native-get-random-values';
+import { ethers } from 'ethers';
+import * as SecureStore from 'expo-secure-store';
+
+const { width } = Dimensions.get('window');
+
+export default function Register({ navigation }) {
+
+    const [username, setUsername] = useState('');
+    const [password, setPassword] = useState('');
+    const [confirmPassword, setConfirmPassword] = useState('');
+    const [email, setEmail] = useState('');
+    const [fullName, setFullName] = useState('');
+    const [phone, setPhone] = useState('');
+    const [isLoading, setIsLoading] = useState(false);
+    const [loadingMessage, setLoadingMessage] = useState("Creating Account...");
+    const [showLegalModal, setShowLegalModal] = useState(false);
+
+    const pollingInterval = useRef(null);
+
+    const BASE_URL = 'http://192.168.100.36:8088';
+    const PYTHON_GATEWAY_SERVER_URL = `${BASE_URL}/api/gateway/`;
+
+    useEffect(() => {
+        return () => {
+            if (pollingInterval.current) clearInterval(pollingInterval.current);
+        };
+    }, []);
+
+    const onRegisterPress = () => {
+        if (!username || !password || !confirmPassword || !email || !fullName || !phone) {
+            Alert.alert("Missing Fields", "Please fill in all fields.");
+            return;
+        }
+
+        if (password !== confirmPassword) {
+            Alert.alert("Error", "Passwords do not match!");
+            return;
+        }
+
+        setShowLegalModal(true);
+    };
+
+    const proceedWithRegistration = async () => {
+        setShowLegalModal(false);
+        setIsLoading(true);
+        setLoadingMessage("Creating Secure Wallet...");
+
+        setTimeout(async () => {
+            try {
+                const wallet = ethers.Wallet.createRandom();
+
+                await SecureStore.setItemAsync('user_private_key', wallet.privateKey);
+                await SecureStore.setItemAsync('user_wallet_address', wallet.address);
+
+                const payload = {
+                    username: username,
+                    password: password,
+                    email: email,
+                    full_name: fullName,
+                    phone: phone,
+                    wallet_address: wallet.address,
+                };
+
+                const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'register/', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    startPollingForVerification(username);
+                } else {
+                    setIsLoading(false);
+                    Alert.alert("Registration Failed", JSON.stringify(data));
+                }
+
+            } catch (error) {
+                setIsLoading(false);
+                console.error(error);
+                Alert.alert("Error", error.message);
+            }
+        }, 100);
+    };
+
+    const startPollingForVerification = (username) => {
+        setLoadingMessage("Waiting for Email Verification...");
+
+        pollingInterval.current = setInterval(async () => {
+            try {
+                const response = await fetch(`${PYTHON_GATEWAY_SERVER_URL}check-status/?username=${username}`);
+                const data = await response.json();
+
+                if (data.verified === true) {
+                    clearInterval(pollingInterval.current);
+                    setIsLoading(false);
+
+                    SecureStore.getItemAsync('user_wallet_address').then(addr => {
+                        navigation.replace('CryptoDashboard', {
+                            username: username,
+                            wallet_address: addr
+                        });
+                    });
+                }
+            } catch (error) {
+                console.log("Polling error:", error);
+            }
+        }, 3000);
+    };
+
+    return (
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+            <View style={styles.container}>
+                <Image
+                    source={require("../assets/background_register.png")}
+                    style={styles.topRightWave}
+                />
+
+                <View style={styles.titleContainer}>
+                    <Text style={styles.title}>Register Account</Text>
+                </View>
+
+                <View style={styles.spacer} />
+                <View style={styles.scrollWindow}>
+                    <ScrollView
+                        persistentScrollbar={true}
+                        indicatorStyle="black"
+                        contentContainerStyle={styles.scrollContent}
+                    >
+                        <TextInput style={styles.input} placeholder="Enter full name" placeholderTextColor="#4A6A8A" value={fullName} onChangeText={setFullName} />
+                        <TextInput style={styles.input} placeholder="Enter username" placeholderTextColor="#4A6A8A" value={username} onChangeText={setUsername} autoCapitalize="none" />
+                        <TextInput style={styles.input} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
+                        <TextInput style={styles.input} placeholder="Confirm password" placeholderTextColor="#4A6A8A" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={true} autoCapitalize="none" />
+                        <TextInput style={styles.input} placeholder="Enter email" placeholderTextColor="#4A6A8A" value={email} onChangeText={setEmail} autoCapitalize="none" />
+                        <TextInput style={styles.input} placeholder="Enter phone number" placeholderTextColor="#4A6A8A" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
+                    </ScrollView>
+                </View>
+
+                <View style={styles.registerView}>
+                    <TouchableOpacity style={styles.registerButton} onPress={onRegisterPress} disabled={isLoading}>
+                        <Image source={require("../assets/rotating_ethereum.gif")} style={styles.ethereumIcon} />
+                        <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER ACCOUNT"}</Text>
+                    </TouchableOpacity>
+                </View>
+
+                {isLoading && (
+                    <View style={styles.loadingContainer}>
+                        <Image
+                            source={require("../assets/rotating_ethereum_cycle.gif")}
+                            style={styles.loadingGif}
+                        />
+                        <Text style={styles.loadingText}>{loadingMessage}</Text>
+                        <Text style={styles.subText}>Please check your email to continue.</Text>
+                    </View>
+                )}
+
+                <Modal
+                    visible={showLegalModal}
+                    transparent={true}
+                    animationType="fade"
+                    onRequestClose={() => setShowLegalModal(false)}
+                >
+                    <View style={styles.modalOverlay}>
+                        <View style={styles.modalContent}>
+                            <Text style={styles.modalTitle}>Legal Confirmation</Text>
+                            <Text style={styles.modalText}>
+                                By proceeding, you confirm that:{"\n\n"}
+                                1. You are 18 years of age or older.{"\n"}
+                                2. You are legally authorized to perform cryptocurrency transactions in your jurisdiction.
+                            </Text>
+
+                            <View style={styles.modalButtons}>
+                                <TouchableOpacity
+                                    style={[styles.modalBtn, styles.modalBtnNo]}
+                                    onPress={() => setShowLegalModal(false)}
+                                >
+                                    <Text style={styles.modalBtnTextWhite}>No</Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    style={[styles.modalBtn, styles.modalBtnYes]}
+                                    onPress={proceedWithRegistration}
+                                >
+                                    <Text style={styles.modalBtnTextDark}>Confirm</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </Modal>
+            </View>
+        </TouchableWithoutFeedback>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: { flex: 1, backgroundColor: '#0F1B2D', alignItems: 'center' },
+    spacer: { paddingTop: 150 },
+    scrollWindow: { height: 300, width: '100%' },
+    scrollContent: { alignItems: 'center', paddingBottom: 20 },
+    topRightWave: { position: 'absolute', top: 0, right: 0, width: '100%', height: 550, resizeMode: 'cover', tintColor: '#C8E62E', zIndex: 0 },
+    titleContainer: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 2, elevation: 10 },
+    title: { fontSize: 30, fontWeight: 'bold', color: '#0F1B2D', marginTop: 90, fontFamily: 'Farah' },
+    registerView: { alignItems: 'center', marginTop: 30 },
+    input: { width: '75%', height: 50, backgroundColor: '#FFFFFF', borderRadius: 10, marginTop: 20, color: '#0F1B2D', fontSize: 14, fontFamily: 'monospace', paddingHorizontal: 20, elevation: 5 },
+    registerButton: { width: 220, height: 50, backgroundColor: '#C8E62E', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, elevation: 10 },
+    ethereumIcon: { width: 30, height: 30, marginRight: 10 },
+    buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
+    loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 999 },
+    loadingGif: { width: 150, height: 150 },
+    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
+    subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: 'monospace' },
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
+    modalContent: { width: '85%', backgroundColor: '#0F1B2D', borderRadius: 20, padding: 25, alignItems: 'center', elevation: 20, borderColor: '#C8E62E', borderWidth: 0.5, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.5, shadowRadius: 10 },
+    modalTitle: { fontSize: 24, fontWeight: 'bold', color: '#C8E62E', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1 },
+    modalText: { fontSize: 15, color: '#ece5e5', textAlign: 'left', lineHeight: 24, marginBottom: 30, fontFamily: 'monospace' },
+    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15 },
+    modalBtn: { flex: 1, paddingVertical: 15, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
+    modalBtnNo: { backgroundColor: '#c0392b', borderWidth: 1, borderColor: '#e74c3c' },
+    modalBtnYes: { backgroundColor: '#C8E62E' },
+    modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
+    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 }
+});
