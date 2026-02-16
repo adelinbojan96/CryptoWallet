@@ -181,7 +181,7 @@ export default function RegisterOCR({ navigation }) {
 
             if (registerResponse.ok) {
                 console.log("Success:", data);
-                navigation.replace('CryptoDashboard', {
+                navigation.replace('HomeDashboard', {
                     username: data.username,
                     wallet_address: data.wallet_address
                 });

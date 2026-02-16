@@ -8,11 +8,13 @@ import {
     Keyboard,
     TouchableWithoutFeedback
 } from "react-native";
-import {useState} from "react";
+import { useState, useContext } from "react";
+import { AuthContext } from "../components/AccountDetails";
 
 export default function Login({navigation}) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
+    const { login } = useContext(AuthContext);
     const PYTHON_GATEWAY_SERVER_URL = 'http://192.168.100.36:8088/api/gateway/';
 
     const handleLogin = async () => {
@@ -34,21 +36,28 @@ export default function Login({navigation}) {
                 body: JSON.stringify(payload),
             });
             const data = await response.json();
-            const wallet_address = data.wallet_address;
+
             if (response.ok) {
                 if(data.username === username) {
-                    console.log("Login successful:", data);
-                    navigation.navigate('CryptoDashboard', {username, wallet_address});
+                    await login(data);
+
+                    navigation.navigate('HomeDashboard', {
+                        username: data.username,
+                        wallet_address: data.wallet_address
+                    });
                 } else {
                     alert("Invalid credentials. Please try again.");
                 }
+            } else {
+                alert(data.message || "Login failed");
             }
-            }
+        }
         catch (error) {
             console.error("Network Error:", error);
             alert("Network error: " + error.message);
         }
     }
+
     return (
         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
             <View style={styles.container}>
@@ -58,8 +67,8 @@ export default function Login({navigation}) {
                 />
                 <View style={styles.welcomeView}>
                     <View style={styles.titleContainer}>
-                            <Text style={styles.title}>Log  into</Text>
-                            <Text style={styles.title}>your  account</Text>
+                        <Text style={styles.title}>Log  into</Text>
+                        <Text style={styles.title}>your  account</Text>
                     </View>
                 </View>
                 <View style = {styles.middleContainer}>
@@ -87,11 +96,11 @@ export default function Login({navigation}) {
                         style = {styles.loginButton}
                         onPress={handleLogin}
                     >
-                            <Image
-                                source={require("../assets/rotating_ethereum.gif")}
-                                style={styles.ethereumIcon}
-                            />
-                            <Text style={styles.buttonText}>LOG INTO PLATFORM</Text>
+                        <Image
+                            source={require("../assets/rotating_ethereum.gif")}
+                            style={styles.ethereumIcon}
+                        />
+                        <Text style={styles.buttonText}>LOG INTO PLATFORM</Text>
                     </TouchableOpacity>
                 </View>
 

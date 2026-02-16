@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useContext } from "react";
 import {
     StyleSheet,
     View,
@@ -13,6 +13,7 @@ import {
     Dimensions,
     Modal
 } from "react-native";
+import { AuthContext } from "../components/AccountDetails";
 
 import 'react-native-get-random-values';
 import { ethers } from 'ethers';
@@ -31,6 +32,8 @@ export default function Register({ navigation }) {
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState("Creating Account...");
     const [showLegalModal, setShowLegalModal] = useState(false);
+
+    const { login } = useContext(AuthContext);
 
     const pollingInterval = useRef(null);
 
@@ -113,11 +116,20 @@ export default function Register({ navigation }) {
                     clearInterval(pollingInterval.current);
                     setIsLoading(false);
 
-                    SecureStore.getItemAsync('user_wallet_address').then(addr => {
-                        navigation.replace('CryptoDashboard', {
-                            username: username,
-                            wallet_address: addr
-                        });
+                    const addr = await SecureStore.getItemAsync('user_wallet_address');
+
+                    const userData = {
+                        username: username,
+                        wallet_address: addr,
+                        email: email,
+                        full_name: fullName
+                    };
+
+                    await login(userData);
+
+                    navigation.replace('HomeDashboard', {
+                        username: username,
+                        wallet_address: addr
                     });
                 }
             } catch (error) {

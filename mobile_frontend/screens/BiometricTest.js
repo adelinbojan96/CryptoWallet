@@ -178,8 +178,6 @@ const styles = StyleSheet.create({
     loadingText: { color: '#C8E62E', textAlign: 'center', marginBottom: 10, fontWeight: 'bold' },
     btn: { backgroundColor: '#C8E62E', padding: 15, margin: 20, borderRadius: 10, alignItems: 'center' },
     btnText: { color: '#0F1B2D', fontWeight: 'bold' },
-
-    // Camera Styles
     overlay: { flex: 1, justifyContent: 'space-between', alignItems: 'center', paddingVertical: 50 },
     stepText: { color: 'white', fontSize: 20, fontWeight: 'bold', backgroundColor: '#00000080', padding: 10, borderRadius: 5 },
     mask: { width: 300, height: 300, borderWidth: 2, borderColor: '#C8E62E', backgroundColor: 'transparent' },

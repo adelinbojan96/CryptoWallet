@@ -1,20 +1,23 @@
 import React from 'react';
-import { View, ScrollView } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { AccountHeader } from '../components/AccountHeader';
-import { BalanceCard } from '../components/BalanceCard';
-import { TrendingSection } from '../components/TrendingSection';
-import { ExploreSection } from '../components/ExploreSection';
+import { AccountHeader } from '../components/HomeComponents/AccountHeader';
+import { BalanceCard } from '../components/HomeComponents/BalanceCard';
+import { TrendingSection } from '../components/HomeComponents/TrendingSection';
+import { ExploreSection } from '../components/HomeComponents/ExploreSection';
 import { BottomNav } from '../components/BottomNav';
 
-export default function CryptoDashboard({ route }) {
+export default function HomeDashboard({ route }) {
     const { username, wallet_address } = route.params || {};
 
     const DashboardHeader = (
         <>
             <AccountHeader username={username} />
-            <BalanceCard wallet={wallet_address} />
+            <BalanceCard
+                username={username}
+                wallet_address={wallet_address}
+            />
             <TrendingSection />
         </>
     );

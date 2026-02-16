@@ -1,0 +1,214 @@
+import React, { useState, useMemo } from 'react';
+import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet } from 'react-native';
+import { TrendingUp, TrendingDown } from 'lucide-react-native';
+import { useLivePrices } from '../useLivePrices';
+
+const categories = ['All', 'DeFi', 'NFT', 'Gaming'];
+
+export function ExploreSection({ listHeader }) {
+    const [activeTab, setActiveTab] = useState('All');
+    const livePricesMap = useLivePrices('ALL');
+
+    const coinList = useMemo(() => {
+        return Object.values(livePricesMap).sort((a, b) => {
+            return (b.market_cap || 0) - (a.market_cap || 0);
+        });
+    }, [livePricesMap]);
+
+    const renderCoinItem = ({ item: coin }) => {
+        const isPositive = coin.price_change_percentage_24h >= 0;
+
+        return (
+            <View style={styles.coinItem}>
+                <View style={styles.coinLeft}>
+                    <Image
+                        source={{ uri: coin.image }}
+                        style={styles.coinImage}
+                    />
+                    <View>
+                        <Text style={styles.coinName}>{coin.name}</Text>
+                        <Text style={styles.coinSymbol}>{coin.symbol}</Text>
+                    </View>
+                </View>
+
+                <View style={styles.coinRight}>
+                    <Text style={styles.coinPrice}>
+                        ${coin.current_price?.toLocaleString()}
+                    </Text>
+                    <View style={styles.changeContainer}>
+                        {isPositive ? (
+                            <TrendingUp color="#22C55E" size={12} />
+                        ) : (
+                            <TrendingDown color="#EF4444" size={12} />
+                        )}
+                        <Text style={[
+                            styles.changeText,
+                            isPositive ? styles.textPositive : styles.textNegative
+                        ]}>
+                            {coin.price_change_percentage_24h?.toFixed(2)}%
+                        </Text>
+                    </View>
+                </View>
+            </View>
+        );
+    };
+
+    return (
+        <View style={styles.container}>
+            {coinList.length === 0 ? (
+                <View style={styles.loadingContainer}>
+                    <Text style={styles.loadingText}>Syncing with blockchain nodes...</Text>
+                </View>
+            ) : (
+                <FlatList
+                    data={coinList}
+                    renderItem={renderCoinItem}
+                    keyExtractor={(item) => item.id}
+                    showsVerticalScrollIndicator={false}
+                    contentContainerStyle={styles.listContent}
+                    initialNumToRender={10}
+                    maxToRenderPerBatch={10}
+                    windowSize={5}
+                    ListHeaderComponent={
+                        <>
+                            {listHeader}
+                            <View style={styles.headerContainer}>
+                                <View style={styles.filterRow}>
+                                    <Text style={styles.headerTitle}>Explore Market</Text>
+                                    <View style={styles.tabsContainer}>
+                                        {categories.map((cat) => (
+                                            <TouchableOpacity
+                                                key={cat}
+                                                onPress={() => setActiveTab(cat)}
+                                                style={[
+                                                    styles.tab,
+                                                    activeTab === cat ? styles.tabActive : styles.tabInactive
+                                                ]}
+                                            >
+                                                <Text style={[
+                                                    styles.tabText,
+                                                    activeTab === cat ? styles.tabTextActive : styles.tabTextInactive
+                                                ]}>
+                                                    {cat}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
+                                </View>
+                            </View>
+                        </>
+                    }
+                />
+            )}
+        </View>
+    );
+}
+
+const styles = StyleSheet.create({
+    container: {
+        flex: 1,
+    },
+    loadingContainer: {
+        flex: 1,
+        alignItems: 'center',
+        justifyContent: 'center',
+        marginTop: 40,
+    },
+    loadingText: {
+        color: '#8A95A7',
+    },
+    listContent: {
+        paddingBottom: 100,
+    },
+    coinItem: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        padding: 12,
+        marginBottom: 12,
+        marginHorizontal: 24,
+        borderRadius: 12,
+        backgroundColor: '#0F1B2D',
+    },
+    coinLeft: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 16,
+    },
+    coinImage: {
+        width: 40,
+        height: 40,
+        borderRadius: 20,
+    },
+    coinName: {
+        color: 'white',
+        fontWeight: '500',
+    },
+    coinSymbol: {
+        color: '#8A95A7',
+        fontSize: 12,
+        textTransform: 'uppercase',
+    },
+    coinRight: {
+        alignItems: 'flex-end',
+    },
+    coinPrice: {
+        color: 'white',
+        fontWeight: '500',
+    },
+    changeContainer: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'flex-end',
+        gap: 4,
+    },
+    changeText: {
+        fontSize: 12,
+    },
+    textPositive: {
+        color: '#22C55E',
+    },
+    textNegative: {
+        color: '#EF4444',
+    },
+    headerContainer: {
+        paddingHorizontal: 24,
+        marginTop: 16,
+    },
+    filterRow: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        marginBottom: 24,
+    },
+    headerTitle: {
+        color: 'white',
+        fontWeight: '600',
+        fontSize: 14,
+    },
+    tabsContainer: {
+        flexDirection: 'row',
+        gap: 8,
+    },
+    tab: {
+        paddingHorizontal: 12,
+        paddingVertical: 6,
+        borderRadius: 999,
+    },
+    tabActive: {
+        backgroundColor: '#C8E62E',
+    },
+    tabInactive: {
+        backgroundColor: '#1A2942',
+    },
+    tabText: {
+        fontSize: 12,
+        fontWeight: '500',
+    },
+    tabTextActive: {
+        color: '#0F1B2D',
+    },
+    tabTextInactive: {
+        color: '#8A95A7',
+    },
+});
