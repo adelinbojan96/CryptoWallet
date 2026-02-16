@@ -1,13 +1,31 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Home, PieChart, ArrowLeftRight, Settings } from 'lucide-react-native';
+import { useNavigation, useRoute } from '@react-navigation/native';
 
 export function BottomNav() {
+    const navigation = useNavigation();
+
+    const route = useRoute();
+    const currentRouteName = route.name;
+
     return (
         <View style={styles.container}>
             <View style={styles.content}>
-                <NavItem icon={Home} label="Home" active />
-                <NavItem icon={PieChart} label="Portfolio" />
+                <NavItem
+                    icon={Home}
+                    label="Home"
+                    target="HomeDashboard"
+                    active={currentRouteName === "HomeDashboard"}
+                    navigation={navigation}
+                />
+                <NavItem
+                    icon={PieChart}
+                    label="Portfolio"
+                    target="PortfolioDashboard"
+                    active={currentRouteName === "PortfolioDashboard"}
+                    navigation={navigation}
+                />
 
                 <View style={styles.floatingButtonContainer}>
                     <View style={styles.floatingButton}>
@@ -15,23 +33,42 @@ export function BottomNav() {
                     </View>
                 </View>
 
-                <NavItem icon={PieChart} label="Trade" />
-                <NavItem icon={Settings} label="Settings" />
+                <NavItem
+                    icon={PieChart}
+                    label="Trade"
+                    active={false}
+                    navigation={navigation}
+                />
+                <NavItem
+                    icon={Settings}
+                    label="Settings"
+                    active={false}
+                    navigation={navigation}
+                />
             </View>
         </View>
     );
 }
 
-function NavItem({ icon: Icon, label, active }) {
+function NavItem({ icon: Icon, label, target, active, navigation }) {
+
+    const handlePress = () => {
+        if (target) {
+            navigation.navigate(target);
+        } else {
+            console.log(`Navigation target for ${label} not defined yet.`);
+        }
+    };
+
     return (
-        <TouchableOpacity style={styles.navItem}>
+        <TouchableOpacity
+            style={styles.navItem}
+            onPress={handlePress}
+        >
             <Icon
                 size={24}
                 color={active ? '#C8E62E' : '#8A95A7'}
                 fill={active ? '#C8E62E' : 'none'}
-                onPress={() => {
-                    // Handle navigation here
-                }}
             />
             <Text style={[
                 styles.navLabel,
@@ -82,6 +119,7 @@ const styles = StyleSheet.create({
     navItem: {
         alignItems: 'center',
         gap: 4,
+        padding: 5,
     },
     navLabel: {
         fontSize: 10,

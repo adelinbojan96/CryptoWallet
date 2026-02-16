@@ -83,7 +83,7 @@ export function AssetsList() {
     return (
         <View style={styles.container}>
             <View style={styles.header}>
-                <Text style={styles.headerTitle}>Your Assets</Text>
+                <Text style={styles.headerTitle}>Assets Owned</Text>
                 <TouchableOpacity>
                     <Text style={styles.seeAllText}>See All</Text>
                 </TouchableOpacity>
