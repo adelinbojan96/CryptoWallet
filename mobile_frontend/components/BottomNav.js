@@ -8,7 +8,7 @@ export function BottomNav() {
 
     const route = useRoute();
     const currentRouteName = route.name;
-
+    const {username, wallet_address} = route.params || {};
     return (
         <View style={styles.container}>
             <View style={styles.content}>
@@ -18,6 +18,7 @@ export function BottomNav() {
                     target="HomeDashboard"
                     active={currentRouteName === "HomeDashboard"}
                     navigation={navigation}
+                    params = {{ username, wallet_address }}
                 />
                 <NavItem
                     icon={PieChart}
@@ -25,6 +26,7 @@ export function BottomNav() {
                     target="PortfolioDashboard"
                     active={currentRouteName === "PortfolioDashboard"}
                     navigation={navigation}
+                    params = {{ username, wallet_address }}
                 />
 
                 <View style={styles.floatingButtonContainer}>
@@ -50,11 +52,11 @@ export function BottomNav() {
     );
 }
 
-function NavItem({ icon: Icon, label, target, active, navigation }) {
+function NavItem({ icon: Icon, label, target, active, navigation, params }) {
 
     const handlePress = () => {
         if (target) {
-            navigation.navigate(target);
+            navigation.navigate(target, params);
         } else {
             console.log(`Navigation target for ${label} not defined yet.`);
         }

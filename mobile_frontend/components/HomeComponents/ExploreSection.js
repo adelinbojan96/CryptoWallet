@@ -3,17 +3,31 @@ import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet } from 'react
 import { TrendingUp, TrendingDown } from 'lucide-react-native';
 import { useLivePrices } from '../useLivePrices';
 
-const categories = ['All', 'DeFi', 'NFT', 'Gaming'];
+const categories = ['Price', '%Change', 'Volume'];
 
 export function ExploreSection({ listHeader }) {
-    const [activeTab, setActiveTab] = useState('All');
+    const [activeTab, setActiveTab] = useState('Price');
     const livePricesMap = useLivePrices('ALL');
 
     const coinList = useMemo(() => {
-        return Object.values(livePricesMap).sort((a, b) => {
-            return (b.market_cap || 0) - (a.market_cap || 0);
+        const coins = Object.values(livePricesMap);
+
+        return coins.sort((a, b) => {
+            switch (activeTab) {
+                case 'Price':
+                    return (b.current_price || 0) - (a.current_price || 0);
+
+                case '%Change':
+                    return (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0);
+
+                case 'Volume':
+                    return (b.total_volume || 0) - (a.total_volume || 0);
+
+                default:
+                    return 0;
+            }
         });
-    }, [livePricesMap]);
+    }, [livePricesMap, activeTab]);
 
     const renderCoinItem = ({ item: coin }) => {
         const isPositive = coin.price_change_percentage_24h >= 0;
@@ -22,7 +36,7 @@ export function ExploreSection({ listHeader }) {
             <View style={styles.coinItem}>
                 <View style={styles.coinLeft}>
                     <Image
-                        source={{ uri: coin.image }}
+                        source={{ uri: coin.image || 'https://via.placeholder.com/40' }}
                         style={styles.coinImage}
                     />
                     <View>
@@ -33,7 +47,7 @@ export function ExploreSection({ listHeader }) {
 
                 <View style={styles.coinRight}>
                     <Text style={styles.coinPrice}>
-                        ${coin.current_price?.toLocaleString()}
+                        ${coin.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </Text>
                     <View style={styles.changeContainer}>
                         {isPositive ? (
@@ -129,6 +143,11 @@ const styles = StyleSheet.create({
         marginHorizontal: 24,
         borderRadius: 12,
         backgroundColor: '#0F1B2D',
+        shadowColor: "#000",
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.1,
+        shadowRadius: 4,
+        elevation: 3,
     },
     coinLeft: {
         flexDirection: 'row',
@@ -139,31 +158,37 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
+        backgroundColor: '#1A2942',
     },
     coinName: {
         color: 'white',
-        fontWeight: '500',
+        fontWeight: '600',
+        fontSize: 15,
     },
     coinSymbol: {
         color: '#8A95A7',
         fontSize: 12,
         textTransform: 'uppercase',
+        fontWeight: '500',
     },
     coinRight: {
         alignItems: 'flex-end',
     },
     coinPrice: {
         color: 'white',
-        fontWeight: '500',
+        fontWeight: '600',
+        fontSize: 15,
     },
     changeContainer: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'flex-end',
         gap: 4,
+        marginTop: 2,
     },
     changeText: {
         fontSize: 12,
+        fontWeight: '500',
     },
     textPositive: {
         color: '#22C55E',
@@ -183,7 +208,7 @@ const styles = StyleSheet.create({
     },
     headerTitle: {
         color: 'white',
-        fontWeight: '600',
+        fontWeight: '700',
         fontSize: 14,
     },
     tabsContainer: {
@@ -193,17 +218,17 @@ const styles = StyleSheet.create({
     tab: {
         paddingHorizontal: 12,
         paddingVertical: 6,
-        borderRadius: 999,
+        borderRadius: 20,
     },
     tabActive: {
         backgroundColor: '#C8E62E',
     },
     tabInactive: {
-        backgroundColor: '#1A2942',
+        backgroundColor: 'rgba(255, 255, 255, 0.05)',
     },
     tabText: {
         fontSize: 12,
-        fontWeight: '500',
+        fontWeight: '600',
     },
     tabTextActive: {
         color: '#0F1B2D',

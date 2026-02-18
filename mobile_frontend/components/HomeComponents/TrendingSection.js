@@ -12,7 +12,7 @@ export function TrendingSection() {
         <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Trending Coins</Text>
-                <TouchableOpacity>
+                <TouchableOpacity onPress={() => console.log('Navigate to full trending list')}>
                     <Text style={styles.seeAllText}>See All</Text>
                 </TouchableOpacity>
             </View>
@@ -28,13 +28,12 @@ export function TrendingSection() {
                     if (!coin) {
                         return (
                             <View key={id} style={styles.loadingCard}>
-                                <Text style={styles.loadingText}>Loading {id}...</Text>
+                                <Text style={styles.loadingText}>...</Text>
                             </View>
                         );
                     }
 
                     const isPositive = coin.price_change_percentage_24h >= 0;
-                    const changeFormatted = `${coin.price_change_percentage_24h?.toFixed(2)}%`;
 
                     return (
                         <View key={id} style={styles.card}>
@@ -43,29 +42,21 @@ export function TrendingSection() {
                                     source={{ uri: coin.image }}
                                     style={styles.coinIcon}
                                 />
-
                                 <View style={[
                                     styles.badge,
                                     isPositive ? styles.badgePositive : styles.badgeNegative
                                 ]}>
-                                    {isPositive ? (
-                                        <TrendingUp color="#22C55E" size={12} />
-                                    ) : (
-                                        <TrendingDown color="#EF4444" size={12} />
-                                    )}
                                     <Text style={[
                                         styles.badgeText,
                                         isPositive ? styles.textPositive : styles.textNegative
                                     ]}>
-                                        {changeFormatted}
+                                        {coin.price_change_percentage_24h?.toFixed(2)}%
                                     </Text>
                                 </View>
                             </View>
 
                             <View style={styles.cardFooter}>
-                                <Text style={styles.symbolText}>
-                                    {coin.symbol}
-                                </Text>
+                                <Text style={styles.symbolText}>{coin.symbol}</Text>
                                 <Text style={styles.priceText}>
                                     ${coin.current_price?.toLocaleString()}
                                 </Text>

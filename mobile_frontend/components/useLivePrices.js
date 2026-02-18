@@ -1,58 +1,83 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
+import { AppState } from 'react-native';
+
 const WS_URL_BASE = 'ws://192.168.100.36:8000/ws/market-data';
 
-export function useLivePrices(coinIds) {
+export function useLivePrices(coinId = 'all') {
     const [prices, setPrices] = useState({});
-    const socketRef = useRef(null);
-    const socketsMapRef = useRef({});
+    const sockets = useRef({});
+    const appState = useRef(AppState.currentState);
+    const reconnectTimeouts = useRef({});
+    const isMounted = useRef(true);
 
-    useEffect(() => {
-        if (coinIds === 'ALL') {
-            if (socketRef.current) socketRef.current.close();
-            const ws = new WebSocket(`${WS_URL_BASE}/all`);
-            ws.onopen = () => console.log("Connected to MARKET FIREHOSE (All Coins)");
+    const connect = useCallback((id) => {
+        if (!isMounted.current) return;
 
-            ws.onmessage = (e) => {
-                try {
-                    const data = JSON.parse(e.data);
-                    if (data.error) return;
-                    setPrices((prev) => ({
-                        ...prev,
-                        [data.id]: data
-                    }));
-                } catch (err) {
-                    console.error("Parse error:", err);
+        if (sockets.current[id] && (sockets.current[id].readyState === WebSocket.OPEN || sockets.current[id].readyState === WebSocket.CONNECTING)) {
+            return;
+        }
+
+        try {
+            const url = (id === 'ALL' || id === 'all')
+                ? `${WS_URL_BASE}/all`
+                : `${WS_URL_BASE}/${id}`;
+
+            const ws = new WebSocket(url);
+
+            ws.onopen = () => {
+                if (reconnectTimeouts.current[id]) {
+                    clearTimeout(reconnectTimeouts.current[id]);
+                    delete reconnectTimeouts.current[id];
                 }
             };
 
-            socketRef.current = ws;
-
-            return () => {
-                if (socketRef.current) socketRef.current.close();
-            };
-        }
-        else if (Array.isArray(coinIds)) {
-            Object.values(socketsMapRef.current).forEach(ws => ws.close());
-            socketsMapRef.current = {};
-
-            coinIds.forEach((id) => {
-                if (!id) return;
-                const ws = new WebSocket(`${WS_URL_BASE}/${id}`);
-
-                ws.onmessage = (e) => {
+            ws.onmessage = (e) => {
+                if (!isMounted.current) return;
+                try {
                     const data = JSON.parse(e.data);
-                    if (!data.error) {
+                    if (data.error) return;
+
+                    if (id === 'ALL' || id === 'all') {
+                        setPrices(prev => ({ ...prev, [data.id]: data }));
+                    } else {
                         setPrices(prev => ({ ...prev, [id]: data }));
                     }
-                };
-                socketsMapRef.current[id] = ws;
-            });
-
-            return () => {
-                Object.values(socketsMapRef.current).forEach(ws => ws.close());
+                } catch (err) {
+                    console.log('JSON Parse Error:', err);
+                }
             };
+
+            ws.onclose = () => {
+                sockets.current[id] = null;
+                if (isMounted.current && AppState.currentState === 'active') {
+                    reconnectTimeouts.current[id] = setTimeout(() => connect(id), 3000);
+                }
+            };
+
+            sockets.current[id] = ws;
+
+        } catch (error) {
+            console.log(`Connection error for ${id}:`, error);
         }
-    }, [JSON.stringify(coinIds)]);
+    }, []);
+
+    useEffect(() => {
+        isMounted.current = true;
+
+        const idsToConnect = Array.isArray(coinId) ? coinId : [coinId];
+        idsToConnect.forEach(id => connect(id));
+
+        return () => {
+            isMounted.current = false;
+            Object.keys(sockets.current).forEach(id => {
+                if (sockets.current[id]) {
+                    sockets.current[id].onclose = null;
+                    sockets.current[id].close();
+                }
+            });
+            Object.values(reconnectTimeouts.current).forEach(t => clearTimeout(t));
+        };
+    }, [JSON.stringify(coinId), connect]);
 
     return prices;
 }

@@ -80,8 +80,10 @@ class GoogleAuthView(APIView):
             try:
                 profile = UserProfile.objects.get(user=user)
                 wallet_address = profile.wallet_address
+                full_name = profile.full_name if profile.full_name else name
             except UserProfile.DoesNotExist:
                 wallet_address = temp_wallet if temp_wallet else "0x0000000000000000000000000000000000000000"
+                full_name = name
                 UserProfile.objects.create(
                     user=user,
                     full_name=name,
@@ -94,6 +96,7 @@ class GoogleAuthView(APIView):
                 "status": "logged_in",
                 "message": "Login Successful via Google",
                 "username": user.username,
+                "full_name": full_name,
                 "wallet_address": wallet_address
             }, status=200)
 
@@ -125,6 +128,7 @@ class GoogleAuthView(APIView):
                 "status": "created",
                 "message": "Account created via Google",
                 "username": user.username,
+                "full_name": name,
                 "wallet_address": temp_wallet
             }, status=201)
 
@@ -292,15 +296,23 @@ class CheckVerificationStatusView(APIView):
         except User.DoesNotExist:
             return Response({"verified": False}, status=200)
 
+
 class LoginView(APIView):
     permission_classes = [AllowAny]
+
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         if serializer.is_valid():
             user = serializer.validated_data['user']
+            try:
+                full_name = user.profile.full_name
+            except UserProfile.DoesNotExist:
+                full_name = ""
+
             return Response({
                 "message": "Login Successful",
                 "username": user.username,
+                "full_name": full_name,
                 "wallet_address": user.profile.wallet_address,
             }, status=200)
         return Response(serializer.errors, status=400)

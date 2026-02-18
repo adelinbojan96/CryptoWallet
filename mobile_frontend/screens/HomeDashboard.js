@@ -1,5 +1,5 @@
-import React from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AccountHeader } from '../components/HomeComponents/AccountHeader';
@@ -10,6 +10,16 @@ import { BottomNav } from '../components/BottomNav';
 
 export default function HomeDashboard({ route }) {
     const { username, wallet_address } = route.params || {};
+
+    const fadeAnim = useRef(new Animated.Value(0)).current;
+
+    useEffect(() => {
+        Animated.timing(fadeAnim, {
+            toValue: 1,
+            duration: 650,
+            useNativeDriver: true,
+        }).start();
+    }, []);
 
     const DashboardHeader = (
         <>
@@ -25,7 +35,10 @@ export default function HomeDashboard({ route }) {
     return (
         <View className="flex-1 bg-[#0F1B2D]">
             <SafeAreaView className="flex-1">
-                <ExploreSection listHeader={DashboardHeader} />
+
+                <Animated.View style={{ flex: 1, opacity: fadeAnim }}>
+                    <ExploreSection listHeader={DashboardHeader} />
+                </Animated.View>
 
                 <BottomNav />
             </SafeAreaView>
