@@ -33,7 +33,6 @@ const styles = StyleSheet.create({
     button: {
         padding: 8,
         borderRadius: 999,
-        backgroundColor: 'transparent',
-        // backgroundColor: '#1A2942'
+        backgroundColor: 'transparent'
     },
 });

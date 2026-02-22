@@ -35,7 +35,9 @@ export function useLivePrices(coinId = 'all') {
                 if (!isMounted.current) return;
                 try {
                     const data = JSON.parse(e.data);
-                    if (data.error) return;
+                    if (data.error) {
+                        return;
+                    }
 
                     if (id === 'ALL' || id === 'all') {
                         setPrices(prev => ({ ...prev, [data.id]: data }));
@@ -52,6 +54,10 @@ export function useLivePrices(coinId = 'all') {
                 if (isMounted.current && AppState.currentState === 'active') {
                     reconnectTimeouts.current[id] = setTimeout(() => connect(id), 3000);
                 }
+            };
+
+            ws.onerror = (e) => {
+                console.log("WS Error:", e.message);
             };
 
             sockets.current[id] = ws;

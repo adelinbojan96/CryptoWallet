@@ -1,0 +1,8 @@
+Django==3.2
+djongo
+pymongo[srv]
+certifi
+djangorestframework
+djangorestframework-simplejwt
+django-cors-headers
+requests

@@ -1,0 +1,44 @@
+version: '3.8'
+
+services:
+  # 1. Gateway - port runs on 8088
+  gateway:
+    build: ./gateway_backend
+    ports:
+      - "8088:8088"
+    volumes:
+      - ./gateway_backend:/app  # Live reload
+    command: python manage.py runserver 0.0.0.0:8088
+
+  # 2. Redis Database
+  redis:
+    image: redis:alpine
+    ports:
+      - "6380:6379"
+    depends_on:
+      - gateway # waits for gateway to start
+
+  # 3. Crypto Market Server (FastAPI, port runs on 8000)
+  market-server:
+    build: ./crypto-market-server_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./crypto-market-server_backend:/app # live reload
+    environment:
+      - REDIS_HOST=redis
+    command: fastapi dev main.py --host 0.0.0.0 --port 8000
+    depends_on:
+      - redis
+
+  # 4. Redis Worker
+  worker:
+    build: ./redis_backend
+    volumes:
+      - ./redis_backend:/app
+    environment:
+      - REDIS_HOST=redis
+    command: python worker.py
+    depends_on:
+      - redis
+      - market-server

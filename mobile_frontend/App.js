@@ -1,5 +1,4 @@
 import { StyleSheet } from 'react-native';
-// 1. Asigură-te că imporți CardStyleInterpolators de aici
 import { createStackNavigator, CardStyleInterpolators } from "@react-navigation/stack";
 import { NavigationContainer } from "@react-navigation/native";
 import Login from "./screens/Login";
@@ -7,7 +6,9 @@ import Register from "./screens/Register";
 import HomeDashboard from "./screens/HomeDashboard";
 import BiometricTest from "./screens/BiometricTest";
 import PortfolioDashboard from './screens/PortfolioDashboard';
+import TrendingCoins from './screens/TrendingCoins';
 import { AuthProvider } from "./components/AccountDetails";
+import Profile from "./screens/Profile";
 
 const Stack = createStackNavigator();
 
@@ -20,6 +21,17 @@ export default function App() {
                         <Stack.Screen name="Login" component={Login} />
                         <Stack.Screen name="Register" component={Register} />
                         <Stack.Screen name="BiometricTest" component={BiometricTest} />
+                    </Stack.Group>
+
+                    <Stack.Group
+                        screenOptions={{
+                            headerShown: false,
+                            gestureEnabled: true,
+                            cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS
+                        }}
+                    >
+                        <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
+                        <Stack.Screen name="Profile" component={Profile} />
                     </Stack.Group>
 
                     <Stack.Group

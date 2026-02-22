@@ -1,21 +1,25 @@
 import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Bell, User } from 'lucide-react-native';
+import {useNavigation} from "@react-navigation/native";
 
 export function AccountHeader({ username }) {
     const displayName = username || "Sir Alex";
+    const navigation = useNavigation();
     return (
         <View style={styles.container}>
-            <View style={styles.userSection}>
-                <View style={styles.avatarContainer}>
-                    <User color="#C8E62E" size={20} />
-                </View>
+            <TouchableOpacity onPress={navigation.navigate('Profile')}>
+                <View style={styles.userSection}>
+                    <View style={styles.avatarContainer}>
+                        <User color="#C8E62E" size={20} />
+                    </View>
 
-                <View>
-                    <Text style={styles.welcomeText}>Welcome back</Text>
-                    <Text style={styles.nameText}>{displayName}</Text>
+                    <View>
+                        <Text style={styles.welcomeText}>Welcome back</Text>
+                        <Text style={styles.nameText}>{displayName}</Text>
+                    </View>
                 </View>
-            </View>
+            </TouchableOpacity>
 
             <TouchableOpacity style={styles.notificationButton}>
                 <Bell color="white" size={24} />

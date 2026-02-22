@@ -19,7 +19,6 @@ VISION_SERVICE_URL = "http://127.0.0.1:8081/api/v1/extract-id/"
 
 class GatewayVerificationProxy(APIView):
     parser_classes = (MultiPartParser, FormParser)
-
     def post(self, request, *args, **kwargs):
         if 'id_card' not in request.FILES or 'selfie' not in request.FILES:
             return Response({"error": "Missing images"}, status=400)

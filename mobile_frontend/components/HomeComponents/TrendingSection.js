@@ -1,18 +1,19 @@
 import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
-import { TrendingUp, TrendingDown } from 'lucide-react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useLivePrices } from '../useLivePrices';
 
 const TRENDING_COINS = ['bitcoin', 'ethereum', 'solana', 'cardano', 'polkadot'];
 
 export function TrendingSection() {
     const liveData = useLivePrices(TRENDING_COINS);
+    const navigation = useNavigation();
 
     return (
         <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Trending Coins</Text>
-                <TouchableOpacity onPress={() => console.log('Navigate to full trending list')}>
+                <TouchableOpacity onPress={() => navigation.navigate('TrendingCoins')}>
                     <Text style={styles.seeAllText}>See All</Text>
                 </TouchableOpacity>
             </View>

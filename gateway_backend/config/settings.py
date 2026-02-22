@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+import ssl
+import certifi
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -25,13 +27,7 @@ SECRET_KEY = 'django-insecure-^s)qb*#)xyc6#8!9hp(3=@rqt7sdxc(fnr6xivm#y52ulo!%u^
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = [
-    '192.168.100.36',
-    '192.168.1.130',
-    'localhost',
-    '127.0.0.1',
-    '[::1]'
-]
+ALLOWED_HOSTS = ['*']
 
 CORS_ALLOW_ALL_ORIGINS = True
 # Application definition
@@ -103,9 +99,12 @@ DATABASES = {
         'ENFORCE_SCHEMA': False,
         'CLIENT': {
             'host': 'mongodb+srv://adelinbojan:dbUserPassword@cryptowalletconfig.suh07p7.mongodb.net/?appName=CryptoWalletConfig',
+            'tlsCAFile': certifi.where()
         }
     }
 }
+
+
 
 
 # Password validation
@@ -152,3 +151,4 @@ EMAIL_USE_TLS = True
 EMAIL_HOST_USER = 'cryptowallet3125@gmail.com'
 EMAIL_HOST_PASSWORD = 'orqg ekbw rhlw vhjq'
 DEFAULT_FROM_EMAIL = 'CryptoWallet Team <noreply@cryptowallet.com>'
+DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'

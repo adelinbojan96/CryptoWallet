@@ -147,7 +147,7 @@ export function BalanceCard({ username, wallet_address }) {
                             </View>
                         </View>
 
-                        <Text style={styles.balanceText}>$12,485.32</Text>
+                        <Text style={styles.balanceText}>$0.00</Text>
 
                         {wallet_address && (
                             <Text style={styles.walletText}>
