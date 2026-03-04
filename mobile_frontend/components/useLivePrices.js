@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState } from 'react-native';
 
-const WS_URL_BASE = 'ws://192.168.100.36:8000/ws/market-data';
+const WS_URL_BASE = 'ws://100.126.72.9:8000/ws/market-data';
 
 export function useLivePrices(coinId = 'all') {
     const [prices, setPrices] = useState({});

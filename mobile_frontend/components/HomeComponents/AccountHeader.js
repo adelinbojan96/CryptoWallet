@@ -8,18 +8,17 @@ export function AccountHeader({ username }) {
     const navigation = useNavigation();
     return (
         <View style={styles.container}>
-            <TouchableOpacity onPress={navigation.navigate('Profile')}>
                 <View style={styles.userSection}>
-                    <View style={styles.avatarContainer}>
-                        <User color="#C8E62E" size={20} />
-                    </View>
-
+                    <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
+                        <View style={styles.avatarContainer}>
+                            <User color="#C8E62E" size={20} />
+                        </View>
+                    </TouchableOpacity>
                     <View>
                         <Text style={styles.welcomeText}>Welcome back</Text>
                         <Text style={styles.nameText}>{displayName}</Text>
                     </View>
                 </View>
-            </TouchableOpacity>
 
             <TouchableOpacity style={styles.notificationButton}>
                 <Bell color="white" size={24} />

@@ -6,3 +6,5 @@ djangorestframework
 djangorestframework-simplejwt
 django-cors-headers
 requests
+psycopg2-binary
+dj-database-url

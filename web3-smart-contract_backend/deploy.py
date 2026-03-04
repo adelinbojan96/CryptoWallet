@@ -1,109 +1,113 @@
 import json
-
-from web3 import Web3
-
-# In the video, we forget to `install_solc`
-# from solcx import compile_standard
-from solcx import compile_standard, install_solc
 import os
+import subprocess
+from web3 import Web3
+from solcx import compile_standard, install_solc
 from dotenv import load_dotenv
-from web3.middleware import geth_poa_middleware
+from pymongo import MongoClient
 
 load_dotenv()
+install_solc("0.8.0")
 
+def run_js_hash(script, *args):
+    res = subprocess.run(["node", script, *[str(a) for a in args]], capture_output=True, text=True)
+    return res.stdout.strip()
 
-with open("./SimpleStorage.sol", "r") as file:
-    simple_storage_file = file.read()
+client = MongoClient("mongodb://localhost:27017/")
+db = client["zk_exchange"]
+accounts_col = db["accounts"]
 
-# We add these two lines that we forgot from the video!
-print("Installing...")
-install_solc("0.6.0")
+user1 = accounts_col.find_one({"user_id": 1})
+user2 = accounts_col.find_one({"user_id": 2})
 
-# Solidity source code
-compiled_sol = compile_standard(
-    {
-        "language": "Solidity",
-        "sources": {"SimpleStorage.sol": {"content": simple_storage_file}},
-        "settings": {
-            "outputSelection": {
-                "*": {
-                    "*": ["abi", "metadata", "evm.bytecode", "evm.bytecode.sourceMap"]
-                }
-            }
-        },
-    },
-    solc_version="0.6.0",
-)
+leaf0 = user1["commitment"]
+leaf1 = user2["commitment"]
+leaf2 = run_js_hash("generate_hash.js", 0, 0, 0)
+leaf3 = run_js_hash("generate_hash.js", 0, 0, 0)
 
-with open("compiled_code.json", "w") as file:
-    json.dump(compiled_sol, file)
+hash01 = run_js_hash("hash_node.js", leaf0, leaf1)
+hash23 = run_js_hash("hash_node.js", leaf2, leaf3)
+old_root = run_js_hash("hash_node.js", hash01, hash23)
 
-# get bytecode
-bytecode = compiled_sol["contracts"]["SimpleStorage.sol"]["SimpleStorage"]["evm"][
-    "bytecode"
-]["object"]
+path_elements = [leaf1, hash23]
+path_indices = [0, 0] 
 
-# get abi
-abi = json.loads(
-    compiled_sol["contracts"]["SimpleStorage.sol"]["SimpleStorage"]["metadata"]
-)["output"]["abi"]
+trade_amount = 200
 
-# w3 = Web3(Web3.HTTPProvider(os.getenv("SEPOLIA_RPC_URL")))
-# chain_id = 4
-#
-# For connecting to ganache
-w3 = Web3(Web3.HTTPProvider("http://0.0.0.0:8545"))
+circuit_input = {
+    "balance": user1["balance"],
+    "salt": user1["salt"],
+    "nonce": user1["nonce"],
+    "amount": trade_amount,
+    "pathElements": path_elements,
+    "pathIndices": path_indices,
+    "oldRoot": old_root
+}
+
+with open("input.json", "w") as f:
+    json.dump(circuit_input, f)
+
+subprocess.run(["node", "trade_js/generate_witness.js", "trade_js/trade.wasm", "input.json", "witness.wtns"])
+subprocess.run(["snarkjs", "groth16", "prove", "trade_final.zkey", "witness.wtns", "proof.json", "public.json"])
+
+with open("./Verifier.sol", "r") as file:
+    verifier_file = file.read()
+with open("./ZkExchange.sol", "r") as file:
+    exchange_file = file.read()
+
+compiled_sol = compile_standard({
+    "language": "Solidity",
+    "sources": {"Verifier.sol": {"content": verifier_file}, "ZkExchange.sol": {"content": exchange_file}},
+    "settings": {"outputSelection": {"*": {"*": ["abi", "metadata", "evm.bytecode", "evm.bytecode.sourceMap"]}}},
+}, solc_version="0.8.0")
+
+w3 = Web3(Web3.HTTPProvider("http://127.0.0.1:7545"))
 chain_id = 1337
+my_address = os.environ.get("MY_ADDRESS")
+private_key = os.environ.get("PRIVATE_KEY")
 
-if chain_id == 4:
-    w3.middleware_onion.inject(geth_poa_middleware, layer=0)
-    print(w3.clientVersion)
-#Added print statement to ensure connection suceeded as per
-#https://web3py.readthedocs.io/en/stable/middleware.html#geth-style-proof-of-authority
+v_bytecode = compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["evm"]["bytecode"]["object"]
+v_abi = json.loads(compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["metadata"])["output"]["abi"]
+VerifierContract = w3.eth.contract(abi=v_abi, bytecode=v_bytecode)
+tx = VerifierContract.constructor().build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
+v_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
 
-my_address = "0x6aABE487828603b6f0a3E1C7DAcF7F42bA42A9B2"
-private_key = "8a63f5a3608d032ba652a323d62f333f71a895d253d6aa9f5defc16a43e4d7f1"
+e_bytecode = compiled_sol["contracts"]["ZkExchange.sol"]["ZkExchange"]["evm"]["bytecode"]["object"]
+e_abi = json.loads(compiled_sol["contracts"]["ZkExchange.sol"]["ZkExchange"]["metadata"])["output"]["abi"]
+ExchangeContract = w3.eth.contract(abi=e_abi, bytecode=e_bytecode)
+tx = ExchangeContract.constructor(v_receipt.contractAddress).build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
+e_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
 
-# Create the contract in Python
-SimpleStorage = w3.eth.contract(abi=abi, bytecode=bytecode)
-# Get the latest transaction
-nonce = w3.eth.get_transaction_count(my_address)
-# Submit the transaction that deploys the contract
-transaction = SimpleStorage.constructor().build_transaction(
-    {
-        "chainId": chain_id,
-        "gasPrice": w3.eth.gas_price,
-        "from": my_address,
-        "nonce": nonce,
-    }
+exchange = w3.eth.contract(address=e_receipt.contractAddress, abi=e_abi)
+
+tx = exchange.functions.initializeRoot(int(old_root)).build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
+w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
+
+with open("proof.json", "r") as f:
+    proof = json.load(f)
+with open("public.json", "r") as f:
+    pub_signals = json.load(f)
+
+pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
+pB = [[int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])], [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]]
+pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
+pubSignals = [int(pub) for pub in pub_signals]
+
+tx = exchange.functions.executeTrade(pA, pB, pC, pubSignals).build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address), "gas": 3000000})
+signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
+trade_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
+
+new_leaf0 = str(pubSignals[0])
+new_hash01 = run_js_hash("hash_node.js", new_leaf0, leaf1)
+new_root = run_js_hash("hash_node.js", new_hash01, hash23)
+
+accounts_col.update_one(
+    {"user_id": 1},
+    {"$set": {"balance": user1["balance"] - trade_amount, "nonce": user1["nonce"] + 1, "commitment": new_leaf0}}
 )
-# Sign the transaction
-signed_txn = w3.eth.account.sign_transaction(transaction, private_key=private_key)
-print("Deploying Contract!")
-# Send it!
-tx_hash = w3.eth.send_raw_transaction(signed_txn.rawTransaction)
-# Wait for the transaction to be mined, and get the transaction receipt
-print("Waiting for transaction to finish...")
-tx_receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-print(f"Done! Contract deployed to {tx_receipt.contractAddress}")
+db["merkle_tree"].update_one({}, {"$set": {"root": new_root}})
 
-
-# Working with deployed Contracts
-simple_storage = w3.eth.contract(address=tx_receipt.contractAddress, abi=abi)
-print(f"Initial Stored Value {simple_storage.functions.retrieve().call()}")
-greeting_transaction = simple_storage.functions.store(15).build_transaction(
-    {
-        "chainId": chain_id,
-        "gasPrice": w3.eth.gas_price,
-        "from": my_address,
-        "nonce": nonce + 1,
-    }
-)
-signed_greeting_txn = w3.eth.account.sign_transaction(
-    greeting_transaction, private_key=private_key
-)
-tx_greeting_hash = w3.eth.send_raw_transaction(signed_greeting_txn.rawTransaction)
-print("Updating stored Value...")
-tx_receipt = w3.eth.wait_for_transaction_receipt(tx_greeting_hash)
-
-print(simple_storage.functions.retrieve().call())
+print(f"Merkle ZK-Trade successful! TX Hash: {trade_receipt.transactionHash.hex()}")

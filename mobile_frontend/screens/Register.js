@@ -1,28 +1,14 @@
 import React, { useState, useEffect, useRef, useContext } from "react";
-import {
-    StyleSheet,
-    View,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    Image,
-    Keyboard,
-    TouchableWithoutFeedback,
-    ScrollView,
-    Alert,
-    Dimensions,
-    Modal
-} from "react-native";
+import { StyleSheet, View, Text, TextInput, TouchableOpacity, Image, Keyboard, TouchableWithoutFeedback, ScrollView, Alert, Dimensions, Modal } from "react-native";
 import { AuthContext } from "../components/AccountDetails";
-
 import 'react-native-get-random-values';
 import { ethers } from 'ethers';
 import * as SecureStore from 'expo-secure-store';
+import * as Clipboard from 'expo-clipboard';
 
 const { width } = Dimensions.get('window');
 
 export default function Register({ navigation }) {
-
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
@@ -31,13 +17,18 @@ export default function Register({ navigation }) {
     const [phone, setPhone] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState("Creating Account...");
+    const [loadingDescription, setLoadingDescription] = useState("Please check your email to continue.");
     const [showLegalModal, setShowLegalModal] = useState(false);
+
+    const [showPrivateKeyModal, setShowPrivateKeyModal] = useState(false);
+    const [generatedWallet, setGeneratedWallet] = useState(null);
+    const [isKeyCopied, setIsKeyCopied] = useState(false);
 
     const { login } = useContext(AuthContext);
 
     const pollingInterval = useRef(null);
 
-    const BASE_URL = 'http://192.168.100.36:8088';
+    const BASE_URL = 'http://100.126.72.9:8088';
     const PYTHON_GATEWAY_SERVER_URL = `${BASE_URL}/api/gateway/`;
 
     useEffect(() => {
@@ -60,17 +51,34 @@ export default function Register({ navigation }) {
         setShowLegalModal(true);
     };
 
-    const proceedWithRegistration = async () => {
+    const handleLegalConfirm = () => {
         setShowLegalModal(false);
+        setLoadingMessage("Loading private key information...");
+        setLoadingDescription("This might take a while. Please do not close the app.");
+        setIsLoading(true);
+
+        setTimeout(() => {
+            const wallet = ethers.Wallet.createRandom();
+            setGeneratedWallet(wallet);
+            setIsLoading(false);
+            setShowPrivateKeyModal(true);
+        }, 100);
+    };
+
+    const copyToClipboard = async () => {
+        await Clipboard.setStringAsync(generatedWallet.privateKey);
+        setIsKeyCopied(true);
+    };
+
+    const proceedWithRegistration = async () => {
+        setShowPrivateKeyModal(false);
         setIsLoading(true);
         setLoadingMessage("Creating Secure Wallet...");
 
         setTimeout(async () => {
             try {
-                const wallet = ethers.Wallet.createRandom();
-
-                await SecureStore.setItemAsync('user_private_key', wallet.privateKey);
-                await SecureStore.setItemAsync('user_wallet_address', wallet.address);
+                await SecureStore.setItemAsync('user_private_key', generatedWallet.privateKey);
+                await SecureStore.setItemAsync('user_wallet_address', generatedWallet.address);
 
                 const payload = {
                     username: username,
@@ -78,7 +86,7 @@ export default function Register({ navigation }) {
                     email: email,
                     full_name: fullName,
                     phone: phone,
-                    wallet_address: wallet.address,
+                    wallet_address: generatedWallet.address,
                 };
 
                 const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'register/', {
@@ -98,7 +106,6 @@ export default function Register({ navigation }) {
 
             } catch (error) {
                 setIsLoading(false);
-                console.error(error);
                 Alert.alert("Error", error.message);
             }
         }, 100);
@@ -133,7 +140,6 @@ export default function Register({ navigation }) {
                     });
                 }
             } catch (error) {
-                console.log("Polling error:", error);
             }
         }, 3000);
     };
@@ -180,7 +186,7 @@ export default function Register({ navigation }) {
                             style={styles.loadingGif}
                         />
                         <Text style={styles.loadingText}>{loadingMessage}</Text>
-                        <Text style={styles.subText}>Please check your email to continue.</Text>
+                        <Text style={styles.subText}>{loadingDescription}</Text>
                     </View>
                 )}
 
@@ -209,9 +215,44 @@ export default function Register({ navigation }) {
 
                                 <TouchableOpacity
                                     style={[styles.modalBtn, styles.modalBtnYes]}
-                                    onPress={proceedWithRegistration}
+                                    onPress={handleLegalConfirm}
                                 >
                                     <Text style={styles.modalBtnTextDark}>Confirm</Text>
+                                </TouchableOpacity>
+                            </View>
+                        </View>
+                    </View>
+                </Modal>
+
+                <Modal
+                    visible={showPrivateKeyModal}
+                    transparent={true}
+                    animationType="slide"
+                    onRequestClose={() => {}}
+                >
+                    <View style={styles.modalOverlay}>
+                        <View style={styles.modalContent}>
+                            <Text style={styles.modalTitle}>CRITICAL SECURITY WARNING</Text>
+                            <Text style={[styles.modalText, {color: '#e74c3c', fontWeight: 'bold', textAlign: 'center'}]}>
+                                This key represents your private key code.{"\n\n"}
+                                If you decide to access this account from another device or reinstall your app, you won't be able to access your account without it. Please copy this address and paste it into a secure, private file of your own.
+                            </Text>
+
+                            <View style={styles.keyContainer}>
+                                <Text style={styles.keyText}>{generatedWallet ? generatedWallet.privateKey : ''}</Text>
+                            </View>
+
+                            <TouchableOpacity style={styles.copyButton} onPress={copyToClipboard}>
+                                <Text style={styles.modalBtnTextDark}>{isKeyCopied ? "COPIED ✓" : "COPY TO CLIPBOARD"}</Text>
+                            </TouchableOpacity>
+
+                            <View style={styles.modalButtons}>
+                                <TouchableOpacity
+                                    style={[styles.modalBtn, isKeyCopied ? styles.modalBtnYes : styles.modalBtnDisabled]}
+                                    onPress={proceedWithRegistration}
+                                    disabled={!isKeyCopied}
+                                >
+                                    <Text style={isKeyCopied ? styles.modalBtnTextDark : styles.modalBtnTextGray}>PROCEED FURTHER</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
@@ -241,12 +282,17 @@ const styles = StyleSheet.create({
     subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: 'monospace' },
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
     modalContent: { width: '85%', backgroundColor: '#0F1B2D', borderRadius: 20, padding: 25, alignItems: 'center', elevation: 20, borderColor: '#C8E62E', borderWidth: 0.5, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.5, shadowRadius: 10 },
-    modalTitle: { fontSize: 24, fontWeight: 'bold', color: '#C8E62E', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1 },
-    modalText: { fontSize: 15, color: '#ece5e5', textAlign: 'left', lineHeight: 24, marginBottom: 30, fontFamily: 'monospace' },
-    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15 },
+    modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#C8E62E', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1, textAlign: 'center' },
+    modalText: { fontSize: 13, color: '#ece5e5', textAlign: 'left', lineHeight: 22, marginBottom: 20, fontFamily: 'monospace' },
+    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15, marginTop: 15 },
     modalBtn: { flex: 1, paddingVertical: 15, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
     modalBtnNo: { backgroundColor: '#c0392b', borderWidth: 1, borderColor: '#e74c3c' },
     modalBtnYes: { backgroundColor: '#C8E62E' },
+    modalBtnDisabled: { backgroundColor: '#3A4A5A' },
     modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
-    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 }
+    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
+    modalBtnTextGray: { color: '#8A95A7', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
+    keyContainer: { backgroundColor: '#1A2942', padding: 15, borderRadius: 10, width: '100%', marginBottom: 20, borderWidth: 1, borderColor: '#2A3B55' },
+    keyText: { color: '#C8E62E', fontFamily: 'monospace', fontSize: 12, textAlign: 'center', letterSpacing: 0.5 },
+    copyButton: { backgroundColor: '#C8E62E', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 10, marginBottom: 15, width: '100%', alignItems: 'center' }
 });

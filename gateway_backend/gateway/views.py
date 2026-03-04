@@ -83,13 +83,13 @@ class GoogleAuthView(APIView):
             except UserProfile.DoesNotExist:
                 wallet_address = temp_wallet if temp_wallet else "0x0000000000000000000000000000000000000000"
                 full_name = name
-                UserProfile.objects.create(
-                    user=user,
-                    full_name=name,
-                    email=email,
-                    wallet_address=wallet_address,
-                    is_email_verified=True
-                )
+
+                profile = user.profile
+                profile.full_name = name
+                profile.email = email
+                profile.wallet_address = temp_wallet
+                profile.is_email_verified = True
+                profile.save()
 
             return Response({
                 "status": "logged_in",
@@ -115,13 +115,12 @@ class GoogleAuthView(APIView):
             user.is_active = True
             user.save()
 
-            UserProfile.objects.create(
-                user=user,
-                full_name=name,
-                email=email,
-                wallet_address=temp_wallet,
-                is_email_verified=True
-            )
+            profile = user.profile
+            profile.full_name = name
+            profile.email = email
+            profile.wallet_address = temp_wallet
+            profile.is_email_verified = True
+            profile.save()
 
             return Response({
                 "status": "created",
@@ -150,7 +149,7 @@ class RegisterView(APIView):
 
             signer = signing.TimestampSigner()
             token = signer.sign_object(user_data)
-            verification_link = f"http://192.168.100.36:8088/api/gateway/verify-email/{token}/"
+            verification_link = f"http://100.126.72.9:8088/api/gateway/verify-email/{token}/"
 
             html_message = f"""
             <!DOCTYPE html>
@@ -251,14 +250,13 @@ class VerifyEmailView(APIView):
             user.is_active = True
             user.save()
 
-            UserProfile.objects.create(
-                user=user,
-                full_name=user_data['full_name'],
-                email=user_data['email'],
-                phone=user_data['phone'],
-                wallet_address=user_data['wallet_address'],
-                is_email_verified=True,
-            )
+            profile = user.profile
+            profile.full_name = user_data.get('full_name', '')
+            profile.email = user_data.get('email', '')
+            profile.phone = user_data.get('phone', '')
+            profile.wallet_address = user_data.get('wallet_address', '')
+            profile.is_email_verified = True
+            profile.save()
 
             return HttpResponse("""
                 <html>
@@ -305,14 +303,16 @@ class LoginView(APIView):
             user = serializer.validated_data['user']
             try:
                 full_name = user.profile.full_name
+                wallet_address = user.profile.wallet_address
             except UserProfile.DoesNotExist:
                 full_name = ""
+                wallet_address = ""
 
             return Response({
                 "message": "Login Successful",
                 "username": user.username,
                 "full_name": full_name,
-                "wallet_address": user.profile.wallet_address,
+                "wallet_address": wallet_address,
             }, status=200)
         return Response(serializer.errors, status=400)
 

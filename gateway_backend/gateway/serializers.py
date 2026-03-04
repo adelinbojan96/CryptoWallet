@@ -46,13 +46,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         user.is_active = False
         user.save()
 
-        UserProfile.objects.create(
-            user=user,
-            full_name=full_name_data,
-            email=email_data,
-            phone=phone_data,
-            wallet_address=wallet_address_data,
-            is_email_verified=False
-        )
+        profile = user.profile
+        profile.full_name = full_name_data
+        profile.email = email_data
+        profile.phone = phone_data
+        profile.wallet_address = wallet_address_data
+        profile.is_email_verified = False
+        profile.save()
 
         return user

@@ -1,3 +1,5 @@
+import 'react-native-get-random-values';
+
 import { StyleSheet } from 'react-native';
 import { createStackNavigator, CardStyleInterpolators } from "@react-navigation/stack";
 import { NavigationContainer } from "@react-navigation/native";
@@ -9,7 +11,6 @@ import PortfolioDashboard from './screens/PortfolioDashboard';
 import TrendingCoins from './screens/TrendingCoins';
 import { AuthProvider } from "./components/AccountDetails";
 import Profile from "./screens/Profile";
-
 const Stack = createStackNavigator();
 
 export default function App() {
