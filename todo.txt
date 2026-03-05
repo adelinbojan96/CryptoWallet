@@ -1,0 +1,41 @@
+1. Curățarea Arhitecturii Bazei de Date (Polyglot Persistence)
+În acest moment, în settings.py din web3_backend folosești sqlite3 implicit de la Django, iar în views.py te conectezi "manual" la o bază de date MongoDB locală (mongodb://localhost:27017/) folosind pymongo.
+
+De ce e problematic:
+
+Nu folosești Supabase pentru datele de identitate (utilizatorii), deși ai migrat gateway-ul pe el. Asta înseamnă că acest serviciu ZK nu știe de existența utilizatorilor tăi din cloud.
+
+Conexiunea directă la localhost în MongoDB va da crash imediat ce pui acest serviciu în Docker, pentru că localhost în Docker se referă la containerul propriu, nu la mașina ta Arch.
+
+Cum reparăm:
+
+Conectează web3_backend la Supabase: Trebuie să adaugi aceleași setări de PostgreSQL în settings.py-ul acestui proiect ca să poată interoga tabela de User pentru a valida dacă utilizatorul care face cererea există cu adevărat.
+
+Externalizează MongoDB-ul: Modifică string-ul de conectare din views.py să folosească o variabilă de mediu (os.environ.get("MONGO_URI")), astfel încât în Docker-Compose să îl poți rula către containerul tău MongoDB (sau un cluster cloud).
+
+2. Securizarea Endpoint-ului și Validarea Semnăturii
+Endpoint-ul tău @csrf_exempt care primește comanda de trade (execute_zk_trade) este, în prezent, complet deschis. Oricine poate trimite un JSON cu user_id: 1 și amount: 100, iar sistemul va executa tranzacția în numele acelui utilizator. Acesta este un risc uriaș de securitate.
+
+Cum reparăm:
+Aici intră în joc cheia privată generată de aplicația ta de mobil!
+
+Pe Frontend (Telefon): Când utilizatorul apasă "Trade", aplicația trebuie să semneze cu cheia ei privată un mesaj de forma: Trade X amount from User Y. Telefonul trimite către server mesajul și semnătura criptografică, dar niciodată cheia privată.
+
+Pe Backend (Serviciul ZK): Înainte să începi logica de snarkjs în views.py, trebuie să folosești adresa publică a utilizatorului (din Supabase) pentru a recupera identitatea din semnătură (w3.eth.account.recover_message). Dacă identitatea recuperată se potrivește cu adresa de portofel a utilizatorului, abia atunci mergi mai departe.
+
+3. Gestionarea Execuției Asincrone a Dovezilor ZK
+În codul tău, generarea witness-ului și generarea proof-ului Groth16 se fac folosind subprocess.run. Aceste operațiuni pot dura secunde bune (sau mai mult, dacă circuitul e complex).
+
+De ce e problematic:
+Dacă execuți aceste comenzi mari direct în view-ul de Django, cererea HTTP va fi blocată până se termină. Dacă 10 utilizatori fac trade simultan, Django va crăpa sau va da timeout, iar telefonul utilizatorului va rămâne blocat într-un ecran de loading.
+
+Cum reparăm:
+Ai menționat anterior un container worker. Aceea este soluția!
+
+Când primești cererea de trade, validezi semnătura și o pui într-o coadă (ex: Redis / Celery).
+
+Returnezi imediat la telefon un răspuns: {"status": "processing", "tx_id": "..."}.
+
+Acel worker.py din containerul separat preia tranzacția, rulează snarkjs în fundal, semnează tranzacția pe blockchain, și actualizează arborii Merkle în MongoDB.
+
+Telefonul va face "polling" (sau va folosi WebSockets) pentru a vedea când s-a terminat.

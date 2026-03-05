@@ -2,3 +2,5 @@ fastapi[standard]
 uvicorn[standard]
 redis
 websockets
+psycopg2-binary
+python-dotenv

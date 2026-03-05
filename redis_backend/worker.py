@@ -3,8 +3,26 @@ import requests
 import json
 import redis
 import os
+import psycopg2
 from concurrent.futures import ThreadPoolExecutor
-from coins import COINS
+from dotenv import load_dotenv
+
+load_dotenv()
+
+def load_coins_from_db():
+    conn = psycopg2.connect(os.getenv("DATABASE_URL"))
+    cursor = conn.cursor()
+    cursor.execute("SELECT slug, binance_symbol, ticker, name, token_id FROM tokens WHERE is_active = TRUE AND token_id != 0;")
+
+    db_coins = {}
+    for row in cursor.fetchall():
+        slug, b_symbol, ticker, name, token_id = row
+        db_coins[slug] = (b_symbol, ticker, name, token_id)
+
+    conn.close()
+    return db_coins
+
+COINS = load_coins_from_db()
 
 redis_host = os.getenv("REDIS_HOST", "localhost")
 r = redis.Redis(host=redis_host, port=6379, db=0)
@@ -15,7 +33,7 @@ session.mount('https://', adapter)
 
 def fetch_binance_data(args):
     coin_id, config = args
-    symbol, ticker, name = config
+    symbol, ticker, name, token_id = config
 
     try:
         ticker_url = f"https://api.binance.com/api/v3/ticker/24hr?symbol={symbol}"

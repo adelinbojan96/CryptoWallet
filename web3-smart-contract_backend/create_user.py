@@ -24,5 +24,4 @@ db_entry = {
     "salt": str(salt),
     "commitment": commitment
 }
-
 print(json.dumps(db_entry, indent=4))

@@ -52,21 +52,23 @@ template MerkleTreeUpdater(levels) {
 }
 
 template Trade(levels) {
+    signal input tokenId;
     signal input balance;
     signal input salt;
     signal input nonce;
     signal input amount;
-
+    signal input fee;
     signal input pathElements[levels];
     signal input pathIndices[levels];
     signal input oldRoot;
 
     signal output newRoot;
 
-    component oldHasher = Poseidon(3);
-    oldHasher.inputs[0] <== balance;
-    oldHasher.inputs[1] <== salt;
-    oldHasher.inputs[2] <== nonce;
+    component oldHasher = Poseidon(4);
+    oldHasher.inputs[0] <== tokenId;
+    oldHasher.inputs[1] <== balance;
+    oldHasher.inputs[2] <== salt;
+    oldHasher.inputs[3] <== nonce;
 
     component oldTree = MerkleTreeUpdater(levels);
     oldTree.leaf <== oldHasher.out;
@@ -77,14 +79,15 @@ template Trade(levels) {
     oldRoot === oldTree.root;
 
     component lessEq = LessEqThan(64);
-    lessEq.in[0] <== amount;
+    lessEq.in[0] <== amount + fee;
     lessEq.in[1] <== balance;
     lessEq.out === 1;
 
-    component newHasher = Poseidon(3);
-    newHasher.inputs[0] <== balance - amount;
-    newHasher.inputs[1] <== salt;
-    newHasher.inputs[2] <== nonce + 1;
+    component newHasher = Poseidon(4);
+    newHasher.inputs[0] <== tokenId;
+    newHasher.inputs[1] <== balance - amount - fee;
+    newHasher.inputs[2] <== salt;
+    newHasher.inputs[3] <== nonce + 1;
 
     component newTree = MerkleTreeUpdater(levels);
     newTree.leaf <== newHasher.out;
@@ -96,4 +99,4 @@ template Trade(levels) {
     newRoot <== newTree.root;
 }
 
-component main {public [amount, oldRoot]} = Trade(2);
+component main {public [amount, fee, oldRoot]} = Trade(4);

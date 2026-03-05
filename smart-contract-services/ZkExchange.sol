@@ -1,7 +1,8 @@
+// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.0;
 
 interface IVerifier {
-    function verifyProof(uint[2] calldata _pA, uint[2][2] calldata _pB, uint[2] calldata _pC, uint[3] calldata _pubSignals) external view returns (bool);
+    function verifyProof(uint[2] calldata _pA, uint[2][2] calldata _pB, uint[2] calldata _pC, uint[4] calldata _pubSignals) external view returns (bool);
 }
 
 contract ZkExchange {
@@ -13,22 +14,21 @@ contract ZkExchange {
     }
 
     function initializeRoot(uint256 initialRoot) public {
-        require(stateRoot == 0);
+        require(stateRoot == 0, "Root already initialized");
         stateRoot = initialRoot;
     }
 
     function executeTrade(
-        uint[2] calldata pA,
-        uint[2][2] calldata pB,
-        uint[2] calldata pC,
-        uint[3] calldata pubSignals
+        uint256[2] memory pA,
+        uint256[2][2] memory pB,
+        uint256[2] memory pC,
+        uint256[4] memory pubSignals
     ) public {
-        uint256 newRoot = pubSignals[0];
-        uint256 oldRoot = pubSignals[2];
+        require(pubSignals[3] == stateRoot, "Invalid old root");
 
-        require(stateRoot == oldRoot);
-        require(verifier.verifyProof(pA, pB, pC, pubSignals));
+        bool isValid = verifier.verifyProof(pA, pB, pC, pubSignals);
+        require(isValid, "ZKP verification failed");
 
-        stateRoot = newRoot;
+        stateRoot = pubSignals[0];
     }
 }

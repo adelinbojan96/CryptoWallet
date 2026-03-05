@@ -1,4 +1,9 @@
+import dj_database_url
+import os
 from pathlib import Path
+from dotenv import load_dotenv
+
+load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -6,7 +11,7 @@ SECRET_KEY = 'django-insecure-$^mkp%6_$zp#*&%uz*@y#co$x$0l78(xz_si=^uh_in=j4qbfr
 
 DEBUG = True
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = ['*']
 
 INSTALLED_APPS = [
     'django.contrib.admin',
@@ -53,10 +58,7 @@ TEMPLATES = [
 WSGI_APPLICATION = 'web3_backend.wsgi.application'
 
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.parse(os.environ.get('SUPABASE_DB_URL'))
 }
 
 AUTH_PASSWORD_VALIDATORS = [
