@@ -47,56 +47,108 @@ template MerkleTreeUpdater(levels) {
 
         current[i + 1] <== hashers[i].hash;
     }
-
     root <== current[levels];
 }
 
 template Trade(levels) {
     signal input tokenId;
-    signal input balance;
-    signal input salt;
-    signal input nonce;
     signal input amount;
     signal input fee;
-    signal input pathElements[levels];
-    signal input pathIndices[levels];
     signal input oldRoot;
 
+    signal input senderBalance;
+    signal input senderSalt;
+    signal input senderNonce;
+    signal input senderPathElements[levels];
+    signal input senderPathIndices[levels];
+
+    signal input receiverBalance;
+    signal input receiverSalt;
+    signal input receiverNonce;
+    signal input receiverPathElements[levels];
+    signal input receiverPathIndices[levels];
+
     signal output newRoot;
+    signal output senderId;
+    signal output receiverId;
 
-    component oldHasher = Poseidon(4);
-    oldHasher.inputs[0] <== tokenId;
-    oldHasher.inputs[1] <== balance;
-    oldHasher.inputs[2] <== salt;
-    oldHasher.inputs[3] <== nonce;
-
-    component oldTree = MerkleTreeUpdater(levels);
-    oldTree.leaf <== oldHasher.out;
+    signal senderIdSum[levels + 1];
+    senderIdSum[0] <== 0;
     for (var i = 0; i < levels; i++) {
-        oldTree.pathElements[i] <== pathElements[i];
-        oldTree.pathIndices[i] <== pathIndices[i];
+        senderIdSum[i + 1] <== senderIdSum[i] + senderPathIndices[i] * (2 ** i);
     }
-    oldRoot === oldTree.root;
+    senderId <== senderIdSum[levels];
+
+    signal receiverIdSum[levels + 1];
+    receiverIdSum[0] <== 0;
+    for (var i = 0; i < levels; i++) {
+        receiverIdSum[i + 1] <== receiverIdSum[i] + receiverPathIndices[i] * (2 ** i);
+    }
+    receiverId <== receiverIdSum[levels];
+
+    component senderOldHasher = Poseidon(4);
+    senderOldHasher.inputs[0] <== tokenId;
+    senderOldHasher.inputs[1] <== senderBalance;
+    senderOldHasher.inputs[2] <== senderSalt;
+    senderOldHasher.inputs[3] <== senderNonce;
+
+    component senderOldTree = MerkleTreeUpdater(levels);
+    senderOldTree.leaf <== senderOldHasher.out;
+    for (var i = 0; i < levels; i++) {
+        senderOldTree.pathElements[i] <== senderPathElements[i];
+        senderOldTree.pathIndices[i] <== senderPathIndices[i];
+    }
+    oldRoot === senderOldTree.root;
 
     component lessEq = LessEqThan(64);
     lessEq.in[0] <== amount + fee;
-    lessEq.in[1] <== balance;
+    lessEq.in[1] <== senderBalance;
     lessEq.out === 1;
 
-    component newHasher = Poseidon(4);
-    newHasher.inputs[0] <== tokenId;
-    newHasher.inputs[1] <== balance - amount - fee;
-    newHasher.inputs[2] <== salt;
-    newHasher.inputs[3] <== nonce + 1;
+    component senderNewHasher = Poseidon(4);
+    senderNewHasher.inputs[0] <== tokenId;
+    senderNewHasher.inputs[1] <== senderBalance - amount - fee;
+    senderNewHasher.inputs[2] <== senderSalt;
+    senderNewHasher.inputs[3] <== senderNonce + 1;
 
-    component newTree = MerkleTreeUpdater(levels);
-    newTree.leaf <== newHasher.out;
+    component senderNewTree = MerkleTreeUpdater(levels);
+    senderNewTree.leaf <== senderNewHasher.out;
     for (var i = 0; i < levels; i++) {
-        newTree.pathElements[i] <== pathElements[i];
-        newTree.pathIndices[i] <== pathIndices[i];
+        senderNewTree.pathElements[i] <== senderPathElements[i];
+        senderNewTree.pathIndices[i] <== senderPathIndices[i];
     }
 
-    newRoot <== newTree.root;
+    signal midRoot;
+    midRoot <== senderNewTree.root;
+
+    component receiverOldHasher = Poseidon(4);
+    receiverOldHasher.inputs[0] <== tokenId;
+    receiverOldHasher.inputs[1] <== receiverBalance;
+    receiverOldHasher.inputs[2] <== receiverSalt;
+    receiverOldHasher.inputs[3] <== receiverNonce;
+
+    component receiverOldTree = MerkleTreeUpdater(levels);
+    receiverOldTree.leaf <== receiverOldHasher.out;
+    for (var i = 0; i < levels; i++) {
+        receiverOldTree.pathElements[i] <== receiverPathElements[i];
+        receiverOldTree.pathIndices[i] <== receiverPathIndices[i];
+    }
+    midRoot === receiverOldTree.root;
+
+    component receiverNewHasher = Poseidon(4);
+    receiverNewHasher.inputs[0] <== tokenId;
+    receiverNewHasher.inputs[1] <== receiverBalance + amount;
+    receiverNewHasher.inputs[2] <== receiverSalt;
+    receiverNewHasher.inputs[3] <== receiverNonce + 1;
+
+    component receiverNewTree = MerkleTreeUpdater(levels);
+    receiverNewTree.leaf <== receiverNewHasher.out;
+    for (var i = 0; i < levels; i++) {
+        receiverNewTree.pathElements[i] <== receiverPathElements[i];
+        receiverNewTree.pathIndices[i] <== receiverPathIndices[i];
+    }
+
+    newRoot <== receiverNewTree.root;
 }
 
-component main {public [amount, fee, oldRoot]} = Trade(4);
+component main {public [amount, fee, oldRoot, tokenId]} = Trade(8);
