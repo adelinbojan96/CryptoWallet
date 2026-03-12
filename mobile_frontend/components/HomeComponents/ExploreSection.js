@@ -2,10 +2,12 @@ import React, { useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet } from 'react-native';
 import { TrendingUp, TrendingDown } from 'lucide-react-native';
 import { useLivePrices } from '../useLivePrices';
+import {useNavigation} from "@react-navigation/native";
 
 const categories = ['Price', '%Change', 'Volume'];
 
 export function ExploreSection({ listHeader }) {
+    const navigation = useNavigation();
     const [activeTab, setActiveTab] = useState('Price');
     const livePricesMap = useLivePrices('ALL');
 
@@ -33,37 +35,39 @@ export function ExploreSection({ listHeader }) {
         const isPositive = coin.price_change_percentage_24h >= 0;
 
         return (
-            <View style={styles.coinItem}>
-                <View style={styles.coinLeft}>
-                    <Image
-                        source={{ uri: coin.image || 'https://via.placeholder.com/40' }}
-                        style={styles.coinImage}
-                    />
-                    <View>
-                        <Text style={styles.coinName}>{coin.name}</Text>
-                        <Text style={styles.coinSymbol}>{coin.symbol}</Text>
+            <TouchableOpacity onPress={() => navigation.navigate('CoinView', { coin: coin})}>
+                <View style={styles.coinItem}>
+                    <View style={styles.coinLeft}>
+                        <Image
+                            source={{ uri: coin.image || 'https://via.placeholder.com/40' }}
+                            style={styles.coinImage}
+                        />
+                        <View>
+                            <Text style={styles.coinName}>{coin.name}</Text>
+                            <Text style={styles.coinSymbol}>{coin.symbol}</Text>
+                        </View>
                     </View>
-                </View>
 
-                <View style={styles.coinRight}>
-                    <Text style={styles.coinPrice}>
-                        ${coin.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </Text>
-                    <View style={styles.changeContainer}>
-                        {isPositive ? (
-                            <TrendingUp color="#22C55E" size={12} />
-                        ) : (
-                            <TrendingDown color="#EF4444" size={12} />
-                        )}
-                        <Text style={[
-                            styles.changeText,
-                            isPositive ? styles.textPositive : styles.textNegative
-                        ]}>
-                            {coin.price_change_percentage_24h?.toFixed(2)}%
+                    <View style={styles.coinRight}>
+                        <Text style={styles.coinPrice}>
+                            ${coin.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </Text>
+                        <View style={styles.changeContainer}>
+                            {isPositive ? (
+                                <TrendingUp color="#22C55E" size={12} />
+                            ) : (
+                                <TrendingDown color="#EF4444" size={12} />
+                            )}
+                            <Text style={[
+                                styles.changeText,
+                                isPositive ? styles.textPositive : styles.textNegative
+                            ]}>
+                                {coin.price_change_percentage_24h?.toFixed(2)}%
+                            </Text>
+                        </View>
                     </View>
                 </View>
-            </View>
+            </TouchableOpacity>
         );
     };
 

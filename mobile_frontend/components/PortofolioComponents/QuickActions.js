@@ -4,24 +4,14 @@ import {Send, ArrowDownLeft, CreditCard, Repeat, TrendingUp} from 'lucide-react-
 
 const actions = [
     {
-        icon: TrendingUp,
-        label: 'Invest',
-        color: '#C8E62E',
+        icon: Repeat,
+        label: 'Swap',
+        color: '#F7931A',
     },
     {
         icon: ArrowDownLeft,
         label: 'Receive',
         color: '#22C55E',
-    },
-    {
-        icon: CreditCard,
-        label: 'Buy',
-        color: '#627EEA',
-    },
-    {
-        icon: Repeat,
-        label: 'Swap',
-        color: '#F7931A',
     },
 ];
 

@@ -8,3 +8,7 @@ django-cors-headers
 requests
 psycopg2-binary
 dj-database-url
+python-dotenv
+cryptography
+cffi>=2.0.0
+pycparser

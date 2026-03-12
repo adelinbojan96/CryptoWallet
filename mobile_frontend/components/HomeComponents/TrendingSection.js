@@ -37,32 +37,34 @@ export function TrendingSection() {
                     const isPositive = coin.price_change_percentage_24h >= 0;
 
                     return (
-                        <View key={id} style={styles.card}>
-                            <View style={styles.cardHeader}>
-                                <Image
-                                    source={{ uri: coin.image }}
-                                    style={styles.coinIcon}
-                                />
-                                <View style={[
-                                    styles.badge,
-                                    isPositive ? styles.badgePositive : styles.badgeNegative
-                                ]}>
-                                    <Text style={[
-                                        styles.badgeText,
-                                        isPositive ? styles.textPositive : styles.textNegative
+                        <TouchableOpacity onPress={() => navigation.navigate('CoinView', { coin })} key={id} activeOpacity={0.7}>
+                            <View key={id} style={styles.card}>
+                                <View style={styles.cardHeader}>
+                                    <Image
+                                        source={{ uri: coin.image }}
+                                        style={styles.coinIcon}
+                                    />
+                                    <View style={[
+                                        styles.badge,
+                                        isPositive ? styles.badgePositive : styles.badgeNegative
                                     ]}>
-                                        {coin.price_change_percentage_24h?.toFixed(2)}%
+                                        <Text style={[
+                                            styles.badgeText,
+                                            isPositive ? styles.textPositive : styles.textNegative
+                                        ]}>
+                                            {coin.price_change_percentage_24h?.toFixed(2)}%
+                                        </Text>
+                                    </View>
+                                </View>
+
+                                <View style={styles.cardFooter}>
+                                    <Text style={styles.symbolText}>{coin.symbol}</Text>
+                                    <Text style={styles.priceText}>
+                                        ${coin.current_price?.toLocaleString()}
                                     </Text>
                                 </View>
                             </View>
-
-                            <View style={styles.cardFooter}>
-                                <Text style={styles.symbolText}>{coin.symbol}</Text>
-                                <Text style={styles.priceText}>
-                                    ${coin.current_price?.toLocaleString()}
-                                </Text>
-                            </View>
-                        </View>
+                        </TouchableOpacity>
                     );
                 })}
             </ScrollView>

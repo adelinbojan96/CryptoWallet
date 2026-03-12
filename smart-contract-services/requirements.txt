@@ -1,0 +1,13 @@
+Django>=4.2.0
+pymongo>=4.6.0
+redis>=5.0.1
+python-dotenv>=1.0.0
+web3>=6.11.1
+py-solc-x>=2.0.2
+dj-database-url>=2.1.0
+psycopg2-binary>=2.9.9
+djangorestframework>=3.14.0
+django-cors-headers>=4.3.0
+google-cloud-secret-manager>=2.16.0
+eciespy
+coincurve

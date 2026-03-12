@@ -1,9 +1,7 @@
 import React, { useState, useEffect, useRef, useContext } from "react";
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, Image, Keyboard, TouchableWithoutFeedback, ScrollView, Alert, Dimensions, Modal } from "react-native";
 import { AuthContext } from "../components/AccountDetails";
-import 'react-native-get-random-values';
-import { ethers } from 'ethers';
-import * as SecureStore from 'expo-secure-store';
+import { WalletService } from "../components/WalletService";
 import * as Clipboard from 'expo-clipboard';
 
 const { width } = Dimensions.get('window');
@@ -13,8 +11,6 @@ export default function Register({ navigation }) {
     const [password, setPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [email, setEmail] = useState('');
-    const [fullName, setFullName] = useState('');
-    const [phone, setPhone] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState("Creating Account...");
     const [loadingDescription, setLoadingDescription] = useState("Please check your email to continue.");
@@ -25,7 +21,6 @@ export default function Register({ navigation }) {
     const [isKeyCopied, setIsKeyCopied] = useState(false);
 
     const { login } = useContext(AuthContext);
-
     const pollingInterval = useRef(null);
 
     const BASE_URL = 'http://100.126.72.9:8088';
@@ -38,31 +33,32 @@ export default function Register({ navigation }) {
     }, []);
 
     const onRegisterPress = () => {
-        if (!username || !password || !confirmPassword || !email || !fullName || !phone) {
+        if (!username || !password || !confirmPassword || !email) {
             Alert.alert("Missing Fields", "Please fill in all fields.");
             return;
         }
-
         if (password !== confirmPassword) {
             Alert.alert("Error", "Passwords do not match!");
             return;
         }
-
         setShowLegalModal(true);
     };
 
-    const handleLegalConfirm = () => {
+    const handleLegalConfirm = async () => {
         setShowLegalModal(false);
-        setLoadingMessage("Loading private key information...");
+        setLoadingMessage("Generating cryptographic identity...");
         setLoadingDescription("This might take a while. Please do not close the app.");
         setIsLoading(true);
 
-        setTimeout(() => {
-            const wallet = ethers.Wallet.createRandom();
-            setGeneratedWallet(wallet);
+        try {
+            const walletData = await WalletService.getOrCreateWallet();
+            setGeneratedWallet(walletData);
             setIsLoading(false);
             setShowPrivateKeyModal(true);
-        }, 100);
+        } catch (error) {
+            setIsLoading(false);
+            Alert.alert("Error", "Could not generate wallet.");
+        }
     };
 
     const copyToClipboard = async () => {
@@ -73,42 +69,35 @@ export default function Register({ navigation }) {
     const proceedWithRegistration = async () => {
         setShowPrivateKeyModal(false);
         setIsLoading(true);
-        setLoadingMessage("Creating Secure Wallet...");
+        setLoadingMessage("Securing Wallet on ZK-Rollup...");
 
-        setTimeout(async () => {
-            try {
-                await SecureStore.setItemAsync('user_private_key', generatedWallet.privateKey);
-                await SecureStore.setItemAsync('user_wallet_address', generatedWallet.address);
+        try {
+            const payload = {
+                username: username,
+                password: password,
+                email: email,
+                public_key: generatedWallet.publicKey,
+                wallet_address: generatedWallet.address,
+            };
 
-                const payload = {
-                    username: username,
-                    password: password,
-                    email: email,
-                    full_name: fullName,
-                    phone: phone,
-                    wallet_address: generatedWallet.address,
-                };
+            const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'register/', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
 
-                const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'register/', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload),
-                });
+            const data = await response.json();
 
-                const data = await response.json();
-
-                if (response.ok) {
-                    startPollingForVerification(username);
-                } else {
-                    setIsLoading(false);
-                    Alert.alert("Registration Failed", JSON.stringify(data));
-                }
-
-            } catch (error) {
+            if (response.ok) {
+                startPollingForVerification(username);
+            } else {
                 setIsLoading(false);
-                Alert.alert("Error", error.message);
+                Alert.alert("Registration Failed", JSON.stringify(data));
             }
-        }, 100);
+        } catch (error) {
+            setIsLoading(false);
+            Alert.alert("Error", error.message);
+        }
     };
 
     const startPollingForVerification = (username) => {
@@ -123,79 +112,55 @@ export default function Register({ navigation }) {
                     clearInterval(pollingInterval.current);
                     setIsLoading(false);
 
-                    const addr = await SecureStore.getItemAsync('user_wallet_address');
-
                     const userData = {
                         username: username,
-                        wallet_address: addr,
+                        wallet_address: generatedWallet.address,
+                        public_key: generatedWallet.publicKey,
+                        private_key: generatedWallet.privateKey,
                         email: email,
-                        full_name: fullName
                     };
 
                     await login(userData);
 
                     navigation.replace('HomeDashboard', {
                         username: username,
-                        wallet_address: addr
+                        wallet_address: generatedWallet.address
                     });
                 }
-            } catch (error) {
-            }
+            } catch (error) {}
         }, 3000);
     };
 
     return (
         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
             <View style={styles.container}>
-                <Image
-                    source={require("../assets/background_register.png")}
-                    style={styles.topRightWave}
-                />
-
+                <Image source={require("../assets/background_register.png")} style={styles.topRightWave} />
                 <View style={styles.titleContainer}>
                     <Text style={styles.title}>Register Account</Text>
                 </View>
-
                 <View style={styles.spacer} />
                 <View style={styles.scrollWindow}>
-                    <ScrollView
-                        persistentScrollbar={true}
-                        indicatorStyle="black"
-                        contentContainerStyle={styles.scrollContent}
-                    >
-                        <TextInput style={styles.input} placeholder="Enter full name" placeholderTextColor="#4A6A8A" value={fullName} onChangeText={setFullName} />
+                    <ScrollView persistentScrollbar={true} indicatorStyle="black" contentContainerStyle={styles.scrollContent}>
                         <TextInput style={styles.input} placeholder="Enter username" placeholderTextColor="#4A6A8A" value={username} onChangeText={setUsername} autoCapitalize="none" />
                         <TextInput style={styles.input} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
                         <TextInput style={styles.input} placeholder="Confirm password" placeholderTextColor="#4A6A8A" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={true} autoCapitalize="none" />
                         <TextInput style={styles.input} placeholder="Enter email" placeholderTextColor="#4A6A8A" value={email} onChangeText={setEmail} autoCapitalize="none" />
-                        <TextInput style={styles.input} placeholder="Enter phone number" placeholderTextColor="#4A6A8A" value={phone} onChangeText={setPhone} keyboardType="phone-pad" />
                     </ScrollView>
                 </View>
-
                 <View style={styles.registerView}>
                     <TouchableOpacity style={styles.registerButton} onPress={onRegisterPress} disabled={isLoading}>
                         <Image source={require("../assets/rotating_ethereum.gif")} style={styles.ethereumIcon} />
                         <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER ACCOUNT"}</Text>
                     </TouchableOpacity>
                 </View>
-
                 {isLoading && (
                     <View style={styles.loadingContainer}>
-                        <Image
-                            source={require("../assets/rotating_ethereum_cycle.gif")}
-                            style={styles.loadingGif}
-                        />
+                        <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
                         <Text style={styles.loadingText}>{loadingMessage}</Text>
                         <Text style={styles.subText}>{loadingDescription}</Text>
                     </View>
                 )}
-
-                <Modal
-                    visible={showLegalModal}
-                    transparent={true}
-                    animationType="fade"
-                    onRequestClose={() => setShowLegalModal(false)}
-                >
+                <Modal visible={showLegalModal} transparent={true} animationType="fade" onRequestClose={() => setShowLegalModal(false)}>
                     <View style={styles.modalOverlay}>
                         <View style={styles.modalContent}>
                             <Text style={styles.modalTitle}>Legal Confirmation</Text>
@@ -204,32 +169,18 @@ export default function Register({ navigation }) {
                                 1. You are 18 years of age or older.{"\n"}
                                 2. You are legally authorized to perform cryptocurrency transactions in your jurisdiction.
                             </Text>
-
                             <View style={styles.modalButtons}>
-                                <TouchableOpacity
-                                    style={[styles.modalBtn, styles.modalBtnNo]}
-                                    onPress={() => setShowLegalModal(false)}
-                                >
+                                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnNo]} onPress={() => setShowLegalModal(false)}>
                                     <Text style={styles.modalBtnTextWhite}>No</Text>
                                 </TouchableOpacity>
-
-                                <TouchableOpacity
-                                    style={[styles.modalBtn, styles.modalBtnYes]}
-                                    onPress={handleLegalConfirm}
-                                >
+                                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnYes]} onPress={handleLegalConfirm}>
                                     <Text style={styles.modalBtnTextDark}>Confirm</Text>
                                 </TouchableOpacity>
                             </View>
                         </View>
                     </View>
                 </Modal>
-
-                <Modal
-                    visible={showPrivateKeyModal}
-                    transparent={true}
-                    animationType="slide"
-                    onRequestClose={() => {}}
-                >
+                <Modal visible={showPrivateKeyModal} transparent={true} animationType="slide" onRequestClose={() => {}}>
                     <View style={styles.modalOverlay}>
                         <View style={styles.modalContent}>
                             <Text style={styles.modalTitle}>CRITICAL SECURITY WARNING</Text>
@@ -237,21 +188,14 @@ export default function Register({ navigation }) {
                                 This key represents your private key code.{"\n\n"}
                                 If you decide to access this account from another device or reinstall your app, you won't be able to access your account without it. Please copy this address and paste it into a secure, private file of your own.
                             </Text>
-
                             <View style={styles.keyContainer}>
                                 <Text style={styles.keyText}>{generatedWallet ? generatedWallet.privateKey : ''}</Text>
                             </View>
-
                             <TouchableOpacity style={styles.copyButton} onPress={copyToClipboard}>
                                 <Text style={styles.modalBtnTextDark}>{isKeyCopied ? "COPIED ✓" : "COPY TO CLIPBOARD"}</Text>
                             </TouchableOpacity>
-
                             <View style={styles.modalButtons}>
-                                <TouchableOpacity
-                                    style={[styles.modalBtn, isKeyCopied ? styles.modalBtnYes : styles.modalBtnDisabled]}
-                                    onPress={proceedWithRegistration}
-                                    disabled={!isKeyCopied}
-                                >
+                                <TouchableOpacity style={[styles.modalBtn, isKeyCopied ? styles.modalBtnYes : styles.modalBtnDisabled]} onPress={proceedWithRegistration} disabled={!isKeyCopied}>
                                     <Text style={isKeyCopied ? styles.modalBtnTextDark : styles.modalBtnTextGray}>PROCEED FURTHER</Text>
                                 </TouchableOpacity>
                             </View>

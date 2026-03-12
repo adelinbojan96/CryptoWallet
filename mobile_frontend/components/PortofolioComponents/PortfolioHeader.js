@@ -5,7 +5,7 @@ import { SlidersHorizontal } from 'lucide-react-native';
 export function PortfolioHeader() {
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>Portfolio</Text>
+            <Text style={styles.title}>Personal Portfolio</Text>
 
             <TouchableOpacity
                 style={styles.button}
@@ -23,7 +23,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'space-between',
         paddingHorizontal: 24,
-        paddingVertical: 24,
+        paddingVertical: 60,
     },
     title: {
         color: 'white',

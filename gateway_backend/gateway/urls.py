@@ -1,6 +1,5 @@
-# gateway/urls.py
 from django.urls import path
-from .views import LoginView, RegisterView, GatewayVerificationProxy, VerifyEmailView, CheckVerificationStatusView, GoogleAuthView
+from .views import LoginView, RegisterView, GatewayVerificationProxy, VerifyEmailView, CheckVerificationStatusView, GoogleAuthView, ZkTradeProxyView, ZkRegisterProxyView, BalanceView
 
 urlpatterns = [
     path('login/', LoginView.as_view()),
@@ -9,4 +8,7 @@ urlpatterns = [
     path('verify-email/<str:token>/', VerifyEmailView.as_view(), name='verify_email'),
     path('check-status/', CheckVerificationStatusView.as_view(), name='check_status'),
     path('google-auth/', GoogleAuthView.as_view()),
+    path('trade/', ZkTradeProxyView.as_view(), name='trade_proxy'),
+    path('zk-register/', ZkRegisterProxyView.as_view(), name='zk_register_proxy'),
+    path('wallet/balance/<int:user_id>/', BalanceView.as_view())
 ]

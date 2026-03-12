@@ -2,7 +2,7 @@ import React from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { Home, PieChart, ArrowLeftRight, Settings } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
-
+import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 export function BottomNav() {
     const navigation = useNavigation();
 
@@ -34,10 +34,9 @@ export function BottomNav() {
                         <ArrowLeftRight color="#0F1B2D" size={24} />
                     </View>
                 </View>
-
                 <NavItem
-                    icon={PieChart}
-                    label="Trade"
+                    icon={(props) => <MaterialCommunityIcons name="robot-excited-outline" {...props} />}
+                    label="AI"
                     active={false}
                     navigation={navigation}
                 />

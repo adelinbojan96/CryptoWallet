@@ -18,7 +18,7 @@ export default function TrendingListScreen() {
         const isPositive = coin.price_change_percentage_24h >= 0;
 
         return (
-            <TouchableOpacity style={styles.card}>
+            <TouchableOpacity style={styles.card} onPress={() => navigation.navigate('CoinView', { coin })}>
                 <View style={styles.cardHeader}>
                     <Image source={{ uri: coin.image }} style={styles.coinIcon} />
                     <View style={[

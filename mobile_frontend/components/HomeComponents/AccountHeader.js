@@ -15,8 +15,8 @@ export function AccountHeader({ username }) {
                         </View>
                     </TouchableOpacity>
                     <View>
-                        <Text style={styles.welcomeText}>Welcome back</Text>
-                        <Text style={styles.nameText}>{displayName}</Text>
+                        <Text style={styles.welcomeText}>Personal</Text>
+                        <Text style={styles.welcomeText}>Account</Text>
                     </View>
                 </View>
 

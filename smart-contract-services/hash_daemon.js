@@ -12,10 +12,10 @@ async function main() {
     rl.on("line", (line) => {
         const parts = line.trim().split(" ");
         if (parts[0] === "commit") {
-            const hash = poseidon([parts[1], parts[2], parts[3], parts[4]]);
+            const hash = poseidon([BigInt(parts[1]), BigInt(parts[2]), BigInt(parts[3]), BigInt(parts[4])]);
             console.log(poseidon.F.toString(hash));
         } else if (parts[0] === "hash") {
-            const hash = poseidon([parts[1], parts[2]]);
+            const hash = poseidon([BigInt(parts[1]), BigInt(parts[2])]);
             console.log(poseidon.F.toString(hash));
         }
     });

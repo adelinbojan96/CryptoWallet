@@ -1,7 +1,7 @@
 import 'react-native-get-random-values';
 
 import { StyleSheet } from 'react-native';
-import { createStackNavigator, CardStyleInterpolators } from "@react-navigation/stack";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { NavigationContainer } from "@react-navigation/native";
 import Login from "./screens/Login";
 import Register from "./screens/Register";
@@ -11,7 +11,9 @@ import PortfolioDashboard from './screens/PortfolioDashboard';
 import TrendingCoins from './screens/TrendingCoins';
 import { AuthProvider } from "./components/AccountDetails";
 import Profile from "./screens/Profile";
-const Stack = createStackNavigator();
+import CoinView from "./screens/CoinView";
+
+const Stack = createNativeStackNavigator();
 
 export default function App() {
     return (
@@ -28,28 +30,30 @@ export default function App() {
                         screenOptions={{
                             headerShown: false,
                             gestureEnabled: true,
-                            cardStyleInterpolator: CardStyleInterpolators.forVerticalIOS
+                            gestureDirection: 'vertical',
+                            presentation: 'modal'
                         }}
                     >
                         <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
                         <Stack.Screen name="Profile" component={Profile} />
+                        <Stack.Screen name="CoinView" component={CoinView} />
                     </Stack.Group>
 
                     <Stack.Group
                         screenOptions={{
                             headerShown: false,
                             gestureEnabled: false,
-                            animationEnabled: false,
-                            cardStyleInterpolator: CardStyleInterpolators.forNoAnimation
                         }}
                     >
                         <Stack.Screen
                             name="HomeDashboard"
                             component={HomeDashboard}
+                            options={{ animation: 'none' }}
                         />
                         <Stack.Screen
                             name="PortfolioDashboard"
                             component={PortfolioDashboard}
+                            options={{ animation: 'none' }}
                         />
                     </Stack.Group>
                 </Stack.Navigator>

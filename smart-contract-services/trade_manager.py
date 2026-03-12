@@ -13,7 +13,8 @@ client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
 r = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
 
-w3 = Web3(Web3.HTTPProvider("http://127.0.0.1:7545"))
+w3_provider = os.environ.get("WEB3_PROVIDER")
+w3 = Web3(Web3.HTTPProvider(w3_provider))
 private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
@@ -141,7 +142,7 @@ def execute_transfer(sender_account_id, receiver_account_id, token_id, amount):
 
     final_root = build_tree_and_root(mid_leaves)
     db.merkle_tree.update_one({}, {"$set": {"root": final_root}})
-    print(f"Transfer {amount} unitati | Blockchain TX: {tx_hash} | Root: {final_root}")
+    print(f"Transfer {amount} units | Blockchain TX: {tx_hash} | Root: {final_root}")
 
 def execute_swap(user_id, usd_amount, crypto_slug, crypto_token_id):
     raw_price = r.get(f"price:{crypto_slug}")

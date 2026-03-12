@@ -44,7 +44,6 @@ template MerkleTreeUpdater(levels) {
         hashers[i] = HashLeftRight();
         hashers[i].left <== selectors[i].out[0];
         hashers[i].right <== selectors[i].out[1];
-
         current[i + 1] <== hashers[i].hash;
     }
     root <== current[levels];
@@ -71,6 +70,8 @@ template Trade(levels) {
     signal output newRoot;
     signal output senderId;
     signal output receiverId;
+    signal output newSenderCommitment;
+    signal output newReceiverCommitment;
 
     signal senderIdSum[levels + 1];
     senderIdSum[0] <== 0;
@@ -100,7 +101,7 @@ template Trade(levels) {
     }
     oldRoot === senderOldTree.root;
 
-    component lessEq = LessEqThan(64);
+    component lessEq = LessEqThan(252);
     lessEq.in[0] <== amount + fee;
     lessEq.in[1] <== senderBalance;
     lessEq.out === 1;
@@ -111,8 +112,10 @@ template Trade(levels) {
     senderNewHasher.inputs[2] <== senderSalt;
     senderNewHasher.inputs[3] <== senderNonce + 1;
 
+    newSenderCommitment <== senderNewHasher.out;
+
     component senderNewTree = MerkleTreeUpdater(levels);
-    senderNewTree.leaf <== senderNewHasher.out;
+    senderNewTree.leaf <== newSenderCommitment;
     for (var i = 0; i < levels; i++) {
         senderNewTree.pathElements[i] <== senderPathElements[i];
         senderNewTree.pathIndices[i] <== senderPathIndices[i];
@@ -141,8 +144,10 @@ template Trade(levels) {
     receiverNewHasher.inputs[2] <== receiverSalt;
     receiverNewHasher.inputs[3] <== receiverNonce + 1;
 
+    newReceiverCommitment <== receiverNewHasher.out;
+
     component receiverNewTree = MerkleTreeUpdater(levels);
-    receiverNewTree.leaf <== receiverNewHasher.out;
+    receiverNewTree.leaf <== newReceiverCommitment;
     for (var i = 0; i < levels; i++) {
         receiverNewTree.pathElements[i] <== receiverPathElements[i];
         receiverNewTree.pathIndices[i] <== receiverPathIndices[i];
@@ -151,4 +156,4 @@ template Trade(levels) {
     newRoot <== receiverNewTree.root;
 }
 
-component main {public [amount, fee, oldRoot, tokenId]} = Trade(8);
+component main {public [oldRoot, tokenId]} = Trade(8);

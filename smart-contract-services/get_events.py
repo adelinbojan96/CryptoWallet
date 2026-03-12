@@ -4,8 +4,8 @@ from web3 import Web3
 from dotenv import load_dotenv
 
 load_dotenv()
-
-w3 = Web3(Web3.HTTPProvider("http://127.0.0.1:7545"))
+w3_provider = os.environ.get("WEB3_PROVIDER")
+w3 = Web3(Web3.HTTPProvider(w3_provider))
 
 with open("ZkExchange_abi.json", "r") as f:
     abi = json.load(f)

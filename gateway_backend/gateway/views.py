@@ -1,6 +1,9 @@
 import random
 import string
 import threading
+import hashlib
+import os
+from cryptography.fernet import Fernet
 
 import requests
 from django.contrib.auth.models import User
@@ -15,7 +18,49 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from .models import UserProfile
 from .serializers import RegisterSerializer, LoginSerializer
 
-VISION_SERVICE_URL = "http://127.0.0.1:8081/api/v1/extract-id/"
+from pymongo import MongoClient
+from dotenv import load_dotenv
+
+load_dotenv()
+ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
+VISION_SERVICE_URL = os.environ.get("VISION_SERVICE_URL")
+FERNET_KEY = os.environ.get("FERNET_KEY")
+
+if not FERNET_KEY:
+    FERNET_KEY = Fernet.generate_key().decode()
+cipher = Fernet(FERNET_KEY.encode())
+
+def encrypt_val(val):
+    return cipher.encrypt(val.encode()).decode() if val else ""
+
+def decrypt_val(val):
+    try:
+        return cipher.decrypt(val.encode()).decode() if val else ""
+    except Exception:
+        return ""
+
+def hash_val(val):
+    return hashlib.sha256(val.lower().encode()).hexdigest() if val else ""
+
+class ZkTradeProxyView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            response = requests.post(f"{ZK_SERVICE_URL}/trade/", json=request.data)
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+class ZkRegisterProxyView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            response = requests.post(f"{ZK_SERVICE_URL}/register/", json=request.data)
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class GatewayVerificationProxy(APIView):
     parser_classes = (MultiPartParser, FormParser)
@@ -39,13 +84,11 @@ class GatewayVerificationProxy(APIView):
         try:
             response = requests.post(VISION_SERVICE_URL, files=files_payload)
             return Response(response.json(), status=response.status_code)
-
         except requests.exceptions.RequestException as e:
             return Response(
                 {"error": "Vision Service Unavailable", "details": str(e)},
                 status=503
             )
-
 
 class GoogleAuthView(APIView):
     permission_classes = [AllowAny]
@@ -74,32 +117,23 @@ class GoogleAuthView(APIView):
         except Exception as e:
             return Response({"error": "Failed to validate token", "details": str(e)}, status=400)
 
-        try:
-            user = User.objects.get(email=email)
-            try:
-                profile = UserProfile.objects.get(user=user)
-                wallet_address = profile.wallet_address
-                full_name = profile.full_name if profile.full_name else name
-            except UserProfile.DoesNotExist:
-                wallet_address = temp_wallet if temp_wallet else "0x0000000000000000000000000000000000000000"
-                full_name = name
+        hashed_email = hash_val(email)
+        encrypted_email = encrypt_val(email)
+        dummy_auth_email = f"{hashed_email[:30]}@hidden.local"
 
-                profile = user.profile
-                profile.full_name = name
-                profile.email = email
-                profile.wallet_address = temp_wallet
-                profile.is_email_verified = True
-                profile.save()
+        try:
+            profile = UserProfile.objects.get(email_hash=hashed_email)
+            user = profile.user
+            wallet_address = profile.wallet_address
 
             return Response({
                 "status": "logged_in",
                 "message": "Login Successful via Google",
                 "username": user.username,
-                "full_name": full_name,
                 "wallet_address": wallet_address
             }, status=200)
 
-        except User.DoesNotExist:
+        except UserProfile.DoesNotExist:
             if not temp_wallet:
                 return Response({"error": "Wallet address required for new registration"}, status=400)
 
@@ -109,24 +143,30 @@ class GoogleAuthView(APIView):
 
             user = User.objects.create_user(
                 username=new_username,
-                email=email,
+                email=dummy_auth_email,
                 password=User.objects.make_random_password()
             )
             user.is_active = True
             user.save()
 
-            profile = user.profile
-            profile.full_name = name
-            profile.email = email
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            profile.email = encrypted_email
+            profile.email_hash = hashed_email
             profile.wallet_address = temp_wallet
             profile.is_email_verified = True
+            if hasattr(profile, 'username'):
+                profile.username = new_username
             profile.save()
+
+            try:
+                requests.post(f"{ZK_SERVICE_URL}/register/", json={})
+            except Exception as e:
+                print(e)
 
             return Response({
                 "status": "created",
                 "message": "Account created via Google",
                 "username": user.username,
-                "full_name": name,
                 "wallet_address": temp_wallet
             }, status=201)
 
@@ -142,9 +182,8 @@ class RegisterView(APIView):
                 'username': data['username'],
                 'password': data['password'],
                 'email': data.get('email', ''),
-                'full_name': data.get('full_name', ''),
-                'phone': data.get('phone', ''),
-                'wallet_address': data['wallet_address']
+                'public_key': request.data.get('public_key', ''),
+                'wallet_address': data.get('wallet_address', '')
             }
 
             signer = signing.TimestampSigner()
@@ -162,35 +201,27 @@ class RegisterView(APIView):
                 <table width="100%" border="0" cellspacing="0" cellpadding="0">
                     <tr>
                         <td align="center" style="padding: 40px 20px;">
-
                             <div style="max-width: 500px; background-color: #0F1B2D; padding: 40px; border-radius: 20px; border: 2px solid #C8E62E; box-shadow: 0 10px 25px rgba(0,0,0,0.8); text-align: center;">
-
                                 <h1 style="color: #C8E62E; font-size: 26px; margin-bottom: 30px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px;">
                                     Confirm Account
                                 </h1>
-
                                 <p style="font-size: 15px; line-height: 1.8; color: #ece5e5; font-family: monospace; margin-bottom: 20px; text-align: left;">
                                     Hi <span style="color: #C8E62E;">{user_data['username']}</span>,
                                 </p>
-
                                 <p style="font-size: 15px; line-height: 1.8; color: #ece5e5; font-family: monospace; margin-bottom: 40px; text-align: left;">
-                                    You have initiated a secure wallet creation on CryptoWallet. 
+                                    You have initiated a secure wallet creation on CryptoWallet.
                                     <br><br>
                                     To activate your blockchain identity, please verify this email address.
                                 </p>
-
                                 <div style="margin-bottom: 40px;">
                                     <a href="{verification_link}" style="background-color: #C8E62E; color: #0F1B2D; padding: 18px 40px; text-decoration: none; border-radius: 15px; font-weight: 900; font-size: 14px; display: inline-block; letter-spacing: 1px; font-family: monospace; box-shadow: 0 5px 15px rgba(200, 230, 46, 0.3);">
                                         VERIFY EMAIL
                                     </a>
                                 </div>
-
                                 <hr style="border: 0; border-top: 1px solid #4A6A8A; margin: 30px 0; opacity: 0.5;">
-
                                 <p style="font-size: 12px; color: #4A6A8A; font-family: monospace; margin-bottom: 10px;">
                                     Or copy this link to your browser:
                                 </p>
-
                                 <p style="word-break: break-all; margin: 0;">
                                     <a href="{verification_link}" style="color: #C8E62E; font-size: 11px; text-decoration: none; font-family: monospace;">
                                         {verification_link}
@@ -234,8 +265,11 @@ class VerifyEmailView(APIView):
         signer = signing.TimestampSigner()
         try:
             user_data = signer.unsign_object(token, max_age=3600)
+            hashed_email = hash_val(user_data.get('email', ''))
+            encrypted_email = encrypt_val(user_data.get('email', ''))
+            dummy_auth_email = f"{hashed_email[:30]}@hidden.local"
 
-            if User.objects.filter(username=user_data['username']).exists():
+            if UserProfile.objects.filter(email_hash=hashed_email).exists() or User.objects.filter(username=user_data['username']).exists():
                 return HttpResponse(
                     "<h2 style='font-family: sans-serif; text-align: center;'>"
                     "Account already active! You can log in now."
@@ -245,18 +279,22 @@ class VerifyEmailView(APIView):
             user = User.objects.create_user(
                 username=user_data['username'],
                 password=user_data['password'],
-                email=user_data['email']
+                email=dummy_auth_email
             )
             user.is_active = True
             user.save()
 
-            profile = user.profile
-            profile.full_name = user_data.get('full_name', '')
-            profile.email = user_data.get('email', '')
-            profile.phone = user_data.get('phone', '')
-            profile.wallet_address = user_data.get('wallet_address', '')
-            profile.is_email_verified = True
-            profile.save()
+            UserProfile.objects.filter(user=user).update(
+                email=encrypted_email,
+                email_hash=hashed_email,
+                wallet_address=user_data.get('wallet_address', ''),
+                is_email_verified=True
+            )
+
+            try:
+                requests.post(f"{ZK_SERVICE_URL}/register/", json={"public_key": user_data.get('public_key', '')})
+            except Exception as e:
+                pass
 
             return HttpResponse("""
                 <html>
@@ -278,7 +316,6 @@ class VerifyEmailView(APIView):
             return HttpResponse("<h2 style='font-family: sans-serif; text-align: center;'>Invalid verification link.</h2>", status=400)
         except Exception as e:
             return HttpResponse(f"<h2 style='font-family: sans-serif; text-align: center;'>Error: {str(e)}</h2>", status=400)
-
 class CheckVerificationStatusView(APIView):
     permission_classes = [AllowAny]
 
@@ -293,7 +330,6 @@ class CheckVerificationStatusView(APIView):
         except User.DoesNotExist:
             return Response({"verified": False}, status=200)
 
-
 class LoginView(APIView):
     permission_classes = [AllowAny]
 
@@ -302,25 +338,75 @@ class LoginView(APIView):
         if serializer.is_valid():
             user = serializer.validated_data['user']
             try:
-                full_name = user.profile.full_name
                 wallet_address = user.profile.wallet_address
             except UserProfile.DoesNotExist:
-                full_name = ""
                 wallet_address = ""
 
             return Response({
                 "message": "Login Successful",
                 "username": user.username,
-                "full_name": full_name,
                 "wallet_address": wallet_address,
             }, status=200)
         return Response(serializer.errors, status=400)
 
 class UserMetadataView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny]
 
     def get(self, request):
+        username = request.query_params.get('username')
+        if not username:
+            return Response({"error": "Username required"}, status=400)
+
+        try:
+            user = User.objects.get(username=username)
+            profile = UserProfile.objects.get(user=user)
+            real_email = decrypt_val(profile.email)
+            is_verified = profile.is_email_verified
+            wallet_address = profile.wallet_address
+        except User.DoesNotExist:
+            return Response({"error": "User not found"}, status=404)
+        except UserProfile.DoesNotExist:
+            real_email = ""
+            is_verified = False
+            wallet_address = ""
+
+        member_since = user.date_joined.strftime("%B %Y") if user.date_joined else "Unknown"
+
         return Response({
-            "message": f"Hello {request.user.username}, you are authorized!",
-            "wallet_status": "Active"
+            "username": f"@{user.username}",
+            "email": real_email,
+            "memberSince": member_since,
+            "isVerified": is_verified,
+            "wallet_address": wallet_address,
+            "wallet_status": "Secure/Non-Custodial"
         })
+
+class BalanceView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, user_id):
+        try:
+            load_dotenv()
+            mongo_uri = os.environ.get("MONGO_URI")
+            client = MongoClient(mongo_uri)
+
+            db = client["CryptoWalletDB"]
+
+            usd_account = db.accounts.find_one({
+                "user_id": int(user_id),
+                "token_id": 0
+            })
+
+            balance = usd_account.get("balance", 0) if usd_account else 0
+
+            return Response({
+                "status": "success",
+                "user_id": user_id,
+                "usd_balance": balance
+            }, status=200)
+
+        except Exception as e:
+            return Response({
+                "status": "error",
+                "message": str(e)
+            }, status=500)
