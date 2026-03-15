@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useContext } from "react";
 import { StyleSheet, View, Text, TextInput, TouchableOpacity, Image, Keyboard, TouchableWithoutFeedback, ScrollView, Alert, Dimensions, Modal } from "react-native";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
+import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
 
 const { width } = Dimensions.get('window');
@@ -110,22 +111,43 @@ export default function Register({ navigation }) {
 
                 if (data.verified === true) {
                     clearInterval(pollingInterval.current);
-                    setIsLoading(false);
+                    setLoadingMessage("Securing Session...");
 
-                    const userData = {
-                        username: username,
-                        wallet_address: generatedWallet.address,
-                        public_key: generatedWallet.publicKey,
-                        private_key: generatedWallet.privateKey,
-                        email: email,
-                    };
+                    try {
+                        const loginResp = await fetch(PYTHON_GATEWAY_SERVER_URL + 'login/', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ username: username, password: password })
+                        });
 
-                    await login(userData);
+                        const loginData = await loginResp.json();
 
-                    navigation.replace('HomeDashboard', {
-                        username: username,
-                        wallet_address: generatedWallet.address
-                    });
+                        if (loginResp.ok) {
+                            await SecureStore.setItemAsync('jwt_token', loginData.access);
+
+                            setIsLoading(false);
+                            const userData = {
+                                username: username,
+                                wallet_address: generatedWallet.address,
+                                public_key: generatedWallet.publicKey,
+                                private_key: generatedWallet.privateKey,
+                                email: email,
+                            };
+
+                            await login(userData);
+                            navigation.replace('HomeDashboard', {
+                                username: username,
+                                wallet_address: generatedWallet.address
+                            });
+                        } else {
+                            setIsLoading(false);
+                            Alert.alert("Login failed", "Account verified, but auto-login failed. Please login manually.");
+                            navigation.replace('Login');
+                        }
+                    } catch (e) {
+                        setIsLoading(false);
+                        navigation.replace('Login');
+                    }
                 }
             } catch (error) {}
         }, 3000);

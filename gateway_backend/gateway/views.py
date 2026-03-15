@@ -18,6 +18,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from .models import UserProfile
 from .serializers import RegisterSerializer, LoginSerializer
 
+from rest_framework_simplejwt.tokens import RefreshToken
 from pymongo import MongoClient
 from dotenv import load_dotenv
 
@@ -92,7 +93,6 @@ class GatewayVerificationProxy(APIView):
 
 class GoogleAuthView(APIView):
     permission_classes = [AllowAny]
-
     def post(self, request):
         id_token = request.data.get('id_token')
         temp_wallet = request.data.get('wallet_address')
@@ -103,17 +103,14 @@ class GoogleAuthView(APIView):
         try:
             google_validate_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={id_token}"
             google_resp = requests.get(google_validate_url)
-
             if google_resp.status_code != 200:
                 return Response({"error": "Invalid Google Token"}, status=400)
 
             google_data = google_resp.json()
             email = google_data.get('email')
             name = google_data.get('name', '')
-
             if not email:
                 return Response({"error": "Google account has no email"}, status=400)
-
         except Exception as e:
             return Response({"error": "Failed to validate token", "details": str(e)}, status=400)
 
@@ -124,13 +121,15 @@ class GoogleAuthView(APIView):
         try:
             profile = UserProfile.objects.get(email_hash=hashed_email)
             user = profile.user
-            wallet_address = profile.wallet_address
+            refresh = RefreshToken.for_user(user) # GENERARE JWT
 
             return Response({
                 "status": "logged_in",
                 "message": "Login Successful via Google",
                 "username": user.username,
-                "wallet_address": wallet_address
+                "wallet_address": profile.wallet_address,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh)
             }, status=200)
 
         except UserProfile.DoesNotExist:
@@ -141,11 +140,7 @@ class GoogleAuthView(APIView):
             random_suffix = ''.join(random.choices(string.digits, k=4))
             new_username = f"{base_username[:10]}{random_suffix}"
 
-            user = User.objects.create_user(
-                username=new_username,
-                email=dummy_auth_email,
-                password=User.objects.make_random_password()
-            )
+            user = User.objects.create_user(username=new_username, email=dummy_auth_email, password=User.objects.make_random_password())
             user.is_active = True
             user.save()
 
@@ -161,13 +156,17 @@ class GoogleAuthView(APIView):
             try:
                 requests.post(f"{ZK_SERVICE_URL}/register/", json={})
             except Exception as e:
-                print(e)
+                pass
+
+            refresh = RefreshToken.for_user(user)
 
             return Response({
                 "status": "created",
                 "message": "Account created via Google",
                 "username": user.username,
-                "wallet_address": temp_wallet
+                "wallet_address": temp_wallet,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh)
             }, status=201)
 
 class RegisterView(APIView):
@@ -178,12 +177,26 @@ class RegisterView(APIView):
         if serializer.is_valid():
             data = serializer.validated_data
 
+            username_req = data['username']
+            email_req = data.get('email', '')
+            wallet_req = data.get('wallet_address', '')
+
+            if User.objects.filter(username=username_req).exists():
+                return Response({"error": "Username is already taken."}, status=400)
+
+            hashed_email = hash_val(email_req)
+            if UserProfile.objects.filter(email_hash=hashed_email).exists():
+                return Response({"error": "Email is already registered."}, status=400)
+
+            if wallet_req and UserProfile.objects.filter(wallet_address=wallet_req).exists():
+                return Response({"error": "This device's secure wallet is already linked to an existing account. Please log in."}, status=400)
+
             user_data = {
-                'username': data['username'],
+                'username': username_req,
                 'password': data['password'],
-                'email': data.get('email', ''),
+                'email': email_req,
                 'public_key': request.data.get('public_key', ''),
-                'wallet_address': data.get('wallet_address', '')
+                'wallet_address': wallet_req
             }
 
             signer = signing.TimestampSigner()
@@ -332,7 +345,6 @@ class CheckVerificationStatusView(APIView):
 
 class LoginView(APIView):
     permission_classes = [AllowAny]
-
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         if serializer.is_valid():
@@ -342,29 +354,27 @@ class LoginView(APIView):
             except UserProfile.DoesNotExist:
                 wallet_address = ""
 
+            refresh = RefreshToken.for_user(user)
+
             return Response({
                 "message": "Login Successful",
                 "username": user.username,
                 "wallet_address": wallet_address,
+                "access": str(refresh.access_token),
+                "refresh": str(refresh)
             }, status=200)
         return Response(serializer.errors, status=400)
 
 class UserMetadataView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        username = request.query_params.get('username')
-        if not username:
-            return Response({"error": "Username required"}, status=400)
-
         try:
-            user = User.objects.get(username=username)
+            user = request.user
             profile = UserProfile.objects.get(user=user)
             real_email = decrypt_val(profile.email)
             is_verified = profile.is_email_verified
             wallet_address = profile.wallet_address
-        except User.DoesNotExist:
-            return Response({"error": "User not found"}, status=404)
         except UserProfile.DoesNotExist:
             real_email = ""
             is_verified = False
@@ -378,8 +388,30 @@ class UserMetadataView(APIView):
             "memberSince": member_since,
             "isVerified": is_verified,
             "wallet_address": wallet_address,
-            "wallet_status": "Secure/Non-Custodial"
+            "wallet_status": "Secure/Non-Custodial",
+            "avatar_id": profile.avatar_id
         })
+
+class UpdateUserView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def patch(self, request):
+        user = request.user
+        try:
+            profile = UserProfile.objects.get(user=user)
+        except UserProfile.DoesNotExist:
+            return Response({"error": "Profile not found."}, status=404)
+
+        data = request.data
+
+        if 'avatar_id' in data:
+            profile.avatar_id = data['avatar_id']
+
+        if 'password' in data:
+            profile.password = data['password']
+
+        profile.save()
+        return Response({"message": "User updated successfully.", "avatar_id": profile.avatar_id}, status=200)
 
 class BalanceView(APIView):
     permission_classes = [AllowAny]

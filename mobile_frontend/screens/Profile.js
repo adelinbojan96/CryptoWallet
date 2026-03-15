@@ -1,17 +1,33 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, ActivityIndicator, Modal, Image, FlatList, Pressable, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ArrowLeft, Edit2, Shield, Calendar, Mail, User, TrendingUp, Users, Coins, LogOut } from 'lucide-react-native';
+import {
+    ArrowLeft,
+    Shield,
+    Calendar,
+    Mail,
+    User,
+    LogOut,
+    Wallet, AlertTriangle
+} from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../components/AccountDetails';
+import * as SecureStore from "expo-secure-store";
+
+const AVATAR_OPTIONS = [
+    { id: 'avatar1', source: require('../assets/profile_icons/lion.png') },
+    { id: 'avatar2', source: require('../assets/profile_icons/bear.png') },
+    { id: 'avatar3', source: require('../assets/profile_icons/deer.png') },
+    { id: 'avatar4', source: require('../assets/profile_icons/boar.png') },
+];
 
 export default function ProfileScreen() {
     const navigation = useNavigation();
-    const [isEditing, setIsEditing] = useState(false);
-
     const { user } = useContext(AuthContext);
     const [loading, setLoading] = useState(true);
+    const [isModalVisible, setModalVisible] = useState(false);
+    const [selectedAvatar, setSelectedAvatar] = useState(null);
 
     const [userData, setUserData] = useState({
         name: '@loading...',
@@ -28,33 +44,48 @@ export default function ProfileScreen() {
                 return;
             }
 
-            const cleanUsername = user.username.replace('@', '').trim();
-
             try {
-                const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/?username=${encodeURIComponent(cleanUsername)}`);
+                const token = await SecureStore.getItemAsync('jwt_token');
+
+                if (!token) {
+                    setLoading(false);
+                    return;
+                }
+
+                const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/`, {
+                    method: 'GET',
+                    headers: {
+                        'Authorization': `Bearer ${token}`,
+                        'Content-Type': 'application/json'
+                    }
+                });
 
                 if (response.ok) {
                     const data = await response.json();
                     setUserData({
                         name: data.username,
-                        email: 'Email Encrypted',
+                        email: data.email || 'Email Encrypted',
                         memberSince: data.memberSince || 'March 2026',
                         isVerified: data.isVerified !== undefined ? data.isVerified : true,
                         walletAddress: data.wallet_address || ''
                     });
-                } else if (response.status === 404) {
-                    setUserData({
-                        name: `@${cleanUsername}`,
-                        email: 'Ghost Session',
-                        memberSince: 'N/A',
-                        isVerified: false,
-                        walletAddress: user.wallet_address || ''
-                    });
+                    if (data.avatar_id) {
+                        const savedAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
+                        if (savedAvatar) setSelectedAvatar(savedAvatar);
+                    }
                 } else {
-                    console.error("Failed to fetch profile metadata, status: ", response.status);
+                    if(response.status === 401) {
+                        setUserData({
+                            name: `@${user.username.replace('@', '').trim()}`,
+                            email: 'Session expired, Needs LogOut',
+                            memberSince: 'N/A',
+                            isVerified: false,
+                            walletAddress: user.wallet_address || ''
+                        });
+                    }
                 }
             } catch (error) {
-                console.error("Fetch profile failed:", error);
+                setLoading(false);
             } finally {
                 setLoading(false);
             }
@@ -62,17 +93,73 @@ export default function ProfileScreen() {
 
         fetchExtraData();
     }, [user]);
+
     const handleLogout = async () => {
         try {
             await AsyncStorage.clear();
-            console.log("Memory cleared");
             navigation.reset({
                 index: 0,
                 routes: [{ name: 'Login' }],
             });
         } catch (e) {
-            console.error("Logout error", e);
         }
+    };
+
+    const handleDeleteAccount = () => {
+        Alert.alert(
+            "Delete Account",
+            "Are you sure you want to permanently delete your account? This action cannot be undone.",
+            [
+                {
+                    text: "Cancel",
+                    style: "cancel"
+                },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: async () => {
+                        try {
+                            await AsyncStorage.clear();
+                            navigation.reset({
+                                index: 0,
+                                routes: [{ name: 'Login' }],
+                            });
+                        } catch (e) {
+                        }
+                    }
+                }
+            ]
+        );
+    };
+
+    const updateAvatarOnServer = async (avatarId) => {
+        try {
+            const token = await SecureStore.getItemAsync('jwt_token');
+            if (!token) return;
+
+            await fetch(`http://100.126.72.9:8088/api/gateway/update-user/`, {
+                method: 'PATCH',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ avatar_id: avatarId })
+            });
+        } catch (error) {
+            console.error("Failed to update avatar", error);
+        }
+    };
+
+    const handleSelectAvatar = (avatar) => {
+        setSelectedAvatar(avatar);
+        setModalVisible(false);
+        updateAvatarOnServer(avatar.id);
+    };
+
+    const handleRemoveAvatar = () => {
+        setSelectedAvatar(null);
+        setModalVisible(false);
+        updateAvatarOnServer("");
     };
 
     if (loading) {
@@ -89,31 +176,30 @@ export default function ProfileScreen() {
                 <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
                     <ArrowLeft color="#CBD5E1" size={24} />
                 </TouchableOpacity>
-                <Text style={styles.headerTitle}>       Profile</Text>
-                <TouchableOpacity onPress={() => setIsEditing(!isEditing)} style={styles.editButton}>
-                    <Edit2 color="#0F1B2D" size={16} />
-                    <Text style={styles.editButtonText}>Edit</Text>
-                </TouchableOpacity>
+                <Text style={styles.headerTitle}>Account</Text>
             </View>
 
             <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.profileHeader}>
-                    <View style={styles.avatarWrapper}>
+                    <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.avatarWrapper}>
                         <View style={styles.avatarContainer}>
-                            <User color="#C8E62E" size={48} />
+                            {selectedAvatar ? (
+                                <Image
+                                    source={selectedAvatar.source}
+                                    style={{ width: 104, height: 104, borderRadius: 52 }}
+                                />
+                            ) : (
+                                <User color="#C8E62E" size={48} />
+                            )}
                         </View>
                         {userData.isVerified && (
                             <View style={styles.shieldBadge}>
                                 <Shield color="#0F1B2D" size={16} fill="#C8E62E" />
                             </View>
                         )}
-                    </View>
+                    </TouchableOpacity>
 
                     <Text style={styles.name}>{userData.name}</Text>
-                    <View style={styles.emailContainer}>
-                        <Mail color="#94A3B8" size={16} />
-                        <Text style={styles.email}>{userData.email}</Text>
-                    </View>
 
                     <View style={styles.memberBadge}>
                         <Calendar color="#C8E62E" size={16} />
@@ -123,37 +209,13 @@ export default function ProfileScreen() {
                     </View>
                 </View>
 
-                <View style={styles.statsContainer}>
-                    <View style={styles.statCard}>
-                        <View style={styles.statIconWrapper}>
-                            <TrendingUp color="#C8E62E" size={20} />
-                        </View>
-                        <Text style={styles.statValue}>Hidden</Text>
-                        <Text style={styles.statLabel}>ZK Trades</Text>
-                    </View>
-                    <View style={styles.statCard}>
-                        <View style={styles.statIconWrapper}>
-                            <Users color="#C8E62E" size={20} />
-                        </View>
-                        <Text style={styles.statValue}>Hidden</Text>
-                        <Text style={styles.statLabel}>Contacts</Text>
-                    </View>
-                    <View style={styles.statCard}>
-                        <View style={styles.statIconWrapper}>
-                            <Coins color="#C8E62E" size={20} />
-                        </View>
-                        <Text style={styles.statValue}>Private</Text>
-                        <Text style={styles.statLabel}>Top Coin</Text>
-                    </View>
-                </View>
-
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Security</Text>
                     <View style={styles.securityItem}>
                         <View style={styles.securityRow}>
                             <Shield color="#94A3B8" size={20} />
                             <View style={styles.securityTextContainer}>
-                                <Text style={styles.securityItemTitle}>L1 Blockchain Status</Text>
+                                <Text style={styles.securityItemTitle}>Password </Text>
                                 <View style={styles.securityLevelContainer}>
                                     <Text style={styles.securityItemSub}>Security level</Text>
                                     <View style={styles.securityBars}>
@@ -179,15 +241,59 @@ export default function ProfileScreen() {
                 </View>
 
                 <TouchableOpacity style={styles.actionButton}>
-                    <Text style={styles.actionButtonText}>Force Sync L1 Data</Text>
-                    <ArrowLeft color="#94A3B8" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                    <Wallet color="#94A3B8" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                    <Text style={styles.actionButtonText}>Wallet Settings</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-                    <LogOut color="#EF4444" size={20} />
-                    <Text style={styles.logoutButtonText}>Logout from this session and clear cache</Text>
+                <TouchableOpacity style={styles.actionButton}>
+                    <Mail color="#94A3B8" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                    <Text style={styles.actionButtonText}>Send a message to us via e-mail</Text>
                 </TouchableOpacity>
+
+                <View style={styles.dangerZone}>
+                    <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+                        <LogOut color="#EF4444" size={20} />
+                        <Text style={styles.logoutButtonText}>Logout From Session</Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
+                        <AlertTriangle color="#FF0000" size={20} />
+                        <Text style={styles.deleteButtonText}>Permanently Delete Account</Text>
+                    </TouchableOpacity>
+                </View>
             </ScrollView>
+
+            <Modal
+                visible={isModalVisible}
+                transparent={true}
+                animationType="fade"
+                onRequestClose={() => setModalVisible(false)}
+            >
+                <Pressable style={styles.modalOverlay} onPress={() => setModalVisible(false)}>
+                    <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+                        <Text style={styles.modalTitle}>Choose Avatar</Text>
+                        <FlatList
+                            data={AVATAR_OPTIONS}
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            keyExtractor={(_, index) => index.toString()}
+                            renderItem={({ item }) => (
+                                <TouchableOpacity onPress={() => handleSelectAvatar(item)}>
+                                    <Image source={item.source} style={styles.avatarOption} />
+                                </TouchableOpacity>
+                            )}
+                        />
+                        {selectedAvatar && (
+                            <TouchableOpacity
+                                style={styles.removeAvatarButton}
+                                onPress={() => {handleRemoveAvatar()}}
+                            >
+                                <Text style={styles.removeAvatarText}>Remove Avatar</Text>
+                            </TouchableOpacity>
+                        )}
+                    </Pressable>
+                </Pressable>
+            </Modal>
         </SafeAreaView>
     );
 }
@@ -210,10 +316,15 @@ const styles = StyleSheet.create({
         padding: 7,
     },
     headerTitle: {
+        position: 'absolute',
+        left: 0,
+        right: 0,
+        textAlign: 'center',
         fontFamily: 'monospace',
         fontSize: 21,
         fontWeight: '600',
         color: 'white',
+        zIndex: 0,
     },
     editButton: {
         flexDirection: 'row',
@@ -248,6 +359,7 @@ const styles = StyleSheet.create({
         borderColor: '#C8E62E',
         alignItems: 'center',
         justifyContent: 'center',
+        overflow: 'hidden',
     },
     shieldBadge: {
         position: 'absolute',
@@ -397,35 +509,98 @@ const styles = StyleSheet.create({
     actionButton: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        justifyContent: 'flex-start',
         backgroundColor: '#1A2942',
         padding: 15,
         borderRadius: 15,
         marginTop: 19,
         borderWidth: 1,
         borderColor: 'rgba(42, 59, 85, 0.5)',
+        gap: 12,
     },
     actionButtonText: {
         color: 'white',
         fontSize: 15,
         fontWeight: '500',
     },
+    dangerZone: {
+        marginTop: 20,
+        marginBottom: 30,
+        gap: 12,
+    },
     logoutButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+        backgroundColor: 'rgba(239, 68, 68, 0.08)',
         padding: 15,
         borderRadius: 15,
-        marginTop: 11,
         gap: 11,
         borderWidth: 1,
-        borderColor: 'rgba(239, 68, 68, 0.3)',
-        marginBottom: 22,
+        borderColor: 'rgba(239, 68, 68, 0.2)',
     },
     logoutButtonText: {
         color: '#EF4444',
         fontSize: 15,
+        fontWeight: '600',
+    },
+    deleteButton: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'rgba(255, 0, 0, 0.15)',
+        padding: 15,
+        borderRadius: 15,
+        gap: 11,
+        borderWidth: 2,
+        borderColor: 'rgba(255, 0, 0, 0.5)',
+    },
+    deleteButtonText: {
+        color: '#FF3B30',
+        fontSize: 16,
+        letterSpacing: 0.5,
+    },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    modalContent: {
+        backgroundColor: '#1A2942',
+        padding: 24,
+        borderRadius: 16,
+        width: '85%',
+        alignItems: 'center',
+        borderWidth: 1,
+        borderColor: '#C8E62E',
+    },
+    modalTitle: {
+        color: '#FFFFFF',
+        fontSize: 18,
+        fontWeight: '600',
+        marginBottom: 20,
+    },
+    avatarOption: {
+        width: 70,
+        height: 70,
+        borderRadius: 35,
+        marginHorizontal: 10,
+        backgroundColor: '#0F1B2D',
+        borderWidth: 2,
+        borderColor: '#C8E62E',
+    },
+    removeAvatarButton: {
+        marginTop: 20,
+        paddingVertical: 10,
+        paddingHorizontal: 20,
+        backgroundColor: 'rgba(239, 68, 68, 0.1)',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(239, 68, 68, 0.5)',
+    },
+    removeAvatarText: {
+        color: '#EF4444',
         fontWeight: 'bold',
     }
 });

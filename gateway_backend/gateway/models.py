@@ -12,6 +12,7 @@ class UserProfile(models.Model):
     is_email_verified = models.BooleanField(default=False)
     verification_token = models.UUIDField(default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+    avatar_id = models.CharField(max_length=50, blank=True, null=True)
 
     def __str__(self):
         return f"{self.user.username} Profile"

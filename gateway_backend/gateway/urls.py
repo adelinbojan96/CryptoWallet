@@ -1,5 +1,5 @@
 from django.urls import path
-from .views import LoginView, RegisterView, GatewayVerificationProxy, VerifyEmailView, CheckVerificationStatusView, GoogleAuthView, ZkTradeProxyView, ZkRegisterProxyView, BalanceView
+from .views import LoginView, RegisterView, GatewayVerificationProxy, VerifyEmailView, CheckVerificationStatusView, GoogleAuthView, ZkTradeProxyView, ZkRegisterProxyView, BalanceView, UserMetadataView,UpdateUserView
 
 urlpatterns = [
     path('login/', LoginView.as_view()),
@@ -10,5 +10,8 @@ urlpatterns = [
     path('google-auth/', GoogleAuthView.as_view()),
     path('trade/', ZkTradeProxyView.as_view(), name='trade_proxy'),
     path('zk-register/', ZkRegisterProxyView.as_view(), name='zk_register_proxy'),
-    path('wallet/balance/<int:user_id>/', BalanceView.as_view())
+    path('wallet/balance/<int:user_id>/', BalanceView.as_view()),
+    path('metadata/', UserMetadataView.as_view(), name='user_metadata'),
+    path('update-user/', UpdateUserView.as_view(), name='update_user'),
+
 ]

@@ -36,6 +36,8 @@ export default function Login({navigation}) {
             const data = await response.json();
 
             if (response.ok) {
+                await SecureStore.setItemAsync('jwt_token', data.access);
+
                 const storedKey = await SecureStore.getItemAsync('user_private_key');
 
                 if (storedKey) {
