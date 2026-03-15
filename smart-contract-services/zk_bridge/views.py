@@ -11,6 +11,7 @@ from pymongo import MongoClient
 from dotenv import load_dotenv
 from web3 import Web3
 import ecies
+from decimal import Decimal
 
 load_dotenv()
 
@@ -249,16 +250,20 @@ def execute_zk_trade(request):
 
         elif action == "swap":
             user_id = data["user_id"]
-            usd_amount = int(data["usd_amount"])
+            usd_amount_raw = Decimal(str(data["usd_amount"]))
+            usd_amount = int(usd_amount_raw * Decimal(10**18))
             crypto_slug = data["crypto_slug"]
             crypto_token_id = int(data["crypto_token_id"])
-
+            direction = data.get("direction", "usd_to_crypto")
             raw_price = r.get(f"price:{crypto_slug}")
+
             if not raw_price:
                 return JsonResponse({"status": "error", "message": "Price not found."}, status=400)
 
             price_data = json.loads(raw_price)
-            crypto_amount = int(usd_amount / float(price_data["current_price"]))
+            current_price = Decimal(str(price_data["current_price"]))
+
+            crypto_amount = int((usd_amount_raw / current_price) * Decimal(10**18))
 
             user_usd = db.accounts.find_one({"user_id": user_id, "token_id": 0})
             pool_usd = db.accounts.find_one({"user_id": 0, "token_id": 0})
@@ -266,13 +271,23 @@ def execute_zk_trade(request):
             pool_crypto = db.accounts.find_one({"user_id": 0, "token_id": crypto_token_id})
 
             if not all([user_usd, pool_usd, user_crypto, pool_crypto]):
-                return JsonResponse({"status": "error", "message": "Missing accounts."}, status=400)
+                return JsonResponse({"status": "error", "message": "Missing accounts in database."}, status=400)
 
             user_pub_key = user_usd.get("public_key")
             pool_pub_key = pool_usd.get("public_key")
 
-            tx_usd, root_usd = execute_transfer(user_usd["account_id"], pool_usd["account_id"], 0, usd_amount, user_pub_key, pool_pub_key)
-            tx_crypto, final_root = execute_transfer(pool_crypto["account_id"], user_crypto["account_id"], crypto_token_id, crypto_amount, pool_pub_key, user_pub_key)
+            if direction == "usd_to_crypto":
+                if int(user_usd.get("balance", 0)) < usd_amount:
+                    return JsonResponse({"status": "error", "message": "Insufficient funds"}, status=400)
+
+                tx_usd, root_usd = execute_transfer(user_usd["account_id"], pool_usd["account_id"], 0, usd_amount, user_pub_key, pool_pub_key)
+                tx_crypto, final_root = execute_transfer(pool_crypto["account_id"], user_crypto["account_id"], crypto_token_id, crypto_amount, pool_pub_key, user_pub_key)
+            else:
+                if int(user_crypto.get("balance", 0)) < crypto_amount:
+                    return JsonResponse({"status": "error", "message": "Insufficient funds"}, status=400)
+
+                tx_crypto, root_crypto = execute_transfer(user_crypto["account_id"], pool_crypto["account_id"], crypto_token_id, crypto_amount, user_pub_key, pool_pub_key)
+                tx_usd, final_root = execute_transfer(pool_usd["account_id"], user_usd["account_id"], 0, usd_amount, pool_pub_key, user_pub_key)
 
             return JsonResponse({
                 "status": "success",

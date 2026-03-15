@@ -1,4 +1,4 @@
-import React, {useState, useRef} from 'react';
+import React, {useState, useRef, useContext} from 'react';
 import {
     View,
     Text,
@@ -11,16 +11,26 @@ import {
     Platform,
     ScrollView,
     Image,
+    Modal,
+    ActivityIndicator,
+    Alert
 } from 'react-native';
 import {ArrowDown} from 'lucide-react-native';
 import {LineChart} from 'react-native-chart-kit';
+import { AuthContext } from '../components/AccountDetails';
 
 const screenWidth = Dimensions.get('window').width;
 
 export default function CoinView({route}) {
     const {coin} = route?.params || {};
+    const { user } = useContext(AuthContext);
 
     const [isUsdToCoin, setIsUsdToCoin] = useState(true);
+    const [topAmount, setTopAmount] = useState('');
+    const [bottomAmount, setBottomAmount] = useState('');
+    const [isConfirmModalVisible, setConfirmModalVisible] = useState(false);
+    const [isTrading, setIsTrading] = useState(false);
+
     const rotateAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(1)).current;
 
@@ -44,6 +54,8 @@ export default function CoinView({route}) {
     const toggleDirection = () => {
         const nextIsUsdToCoin = !isUsdToCoin;
         setIsUsdToCoin(nextIsUsdToCoin);
+        setTopAmount(bottomAmount);
+        setBottomAmount(topAmount);
 
         Animated.parallel([
             Animated.timing(rotateAnim, {
@@ -64,6 +76,78 @@ export default function CoinView({route}) {
                 }),
             ]),
         ]).start();
+    };
+    const handleTopChange = (text) => {
+        const val = text.replace(',', '.');
+        setTopAmount(val);
+        if (!val || isNaN(parseFloat(val)) || currentPrice === 0) {
+            setBottomAmount('');
+            return;
+        }
+
+        if (isUsdToCoin) {
+            setBottomAmount((parseFloat(val) / currentPrice).toFixed(6));
+        } else {
+            setBottomAmount((parseFloat(val) * currentPrice).toFixed(2));
+        }
+    };
+
+    const handleBottomChange = (text) => {
+        const val = text.replace(',', '.');
+        setBottomAmount(val);
+
+        if (!val || isNaN(parseFloat(val)) || currentPrice === 0) {
+            setTopAmount('');
+            return;
+        }
+
+        if (isUsdToCoin) {
+            setTopAmount((parseFloat(val) * currentPrice).toFixed(2));
+        } else {
+            setTopAmount((parseFloat(val) / currentPrice).toFixed(6));
+        }
+    };
+
+    const executeTrade = async () => {
+        setIsTrading(true);
+        try {
+            const usdVal = isUsdToCoin ? parseFloat(topAmount) : parseFloat(bottomAmount);
+
+            const response = await fetch('http://100.126.72.9:8088/api/gateway/trade/', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    action: 'swap',
+                    user_id: user.id || 1,
+                    usd_amount: usdVal,
+                    crypto_slug: coin.id,
+                    crypto_token_id: coin.token_id || 1,
+                    direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd"
+                })
+            });
+
+            const data = await response.json();
+            setIsTrading(false);
+            setConfirmModalVisible(false);
+
+            if (response.ok && data.status === "success") {
+                Alert.alert("Success", `Transaction completed successfully!\nTx Hash: ${data.tx_crypto?.substring(0, 10)}...`);
+                setTopAmount('');
+                setBottomAmount('');
+            } else {
+                if (data.message === "Insufficient funds") {
+                    Alert.alert("Transaction Failed", "You do not have sufficient funds.");
+                } else {
+                    Alert.alert("Transaction Failed", data.message || "An unexpected error occurred.");
+                }
+            }
+        } catch (error) {
+            setIsTrading(false);
+            setConfirmModalVisible(false);
+            Alert.alert("Transaction Failed", "Network error. Please try again.");
+        }
     };
 
     const spin = rotateAnim.interpolate({
@@ -152,9 +236,11 @@ export default function CoinView({route}) {
                             placeholder='0.00'
                             placeholderTextColor="#4b5563"
                             keyboardType="numeric"
+                            value={topAmount}
+                            onChangeText={handleTopChange}
                         />
                         <Text style={styles.currencyLabel}>
-                            USD
+                            {isUsdToCoin ? 'USD' : coinSymbol}
                         </Text>
                     </View>
 
@@ -177,17 +263,59 @@ export default function CoinView({route}) {
                             placeholder='0.00000000'
                             placeholderTextColor="#4b5563"
                             keyboardType="numeric"
+                            value={bottomAmount}
+                            onChangeText={handleBottomChange}
                         />
                         <Text style={styles.currencyLabel}>
-                            {coinSymbol}
+                            {isUsdToCoin ? coinSymbol : 'USD'}
                         </Text>
                     </View>
                 </View>
 
-                <TouchableOpacity style={styles.submitButton}>
-                    <Text style={styles.submitButtonText}>Trade USD to {coinSymbol}</Text>
+                <TouchableOpacity
+                    style={styles.submitButton}
+                    onPress={() => {
+                        if (!topAmount || !bottomAmount || parseFloat(topAmount) === 0) {
+                            Alert.alert("Invalid Amount", "Please enter a valid amount to trade.");
+                            return;
+                        }
+                        setConfirmModalVisible(true);
+                    }}
+                >
+                    <Text style={styles.submitButtonText}>
+                        Trade {isUsdToCoin ? 'USD' : coinSymbol} to {isUsdToCoin ? coinSymbol : 'USD'}
+                    </Text>
                 </TouchableOpacity>
             </ScrollView>
+
+            <Modal visible={isConfirmModalVisible} transparent animationType="fade">
+                <View style={styles.modalOverlay}>
+                    <View style={styles.modalContent}>
+                        <Text style={styles.modalText}>
+                            Do you confirm that you want to buy <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{isUsdToCoin ? bottomAmount : topAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{isUsdToCoin ? topAmount : bottomAmount}</Text> USD?
+                        </Text>
+
+                        <View style={styles.modalActions}>
+                            <TouchableOpacity
+                                onPress={() => setConfirmModalVisible(false)}
+                                style={styles.noButton}
+                                disabled={isTrading}
+                            >
+                                <Text style={styles.noButtonText}>NO</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                onPress={executeTrade}
+                                style={styles.yesButton}
+                                disabled={isTrading}
+                            >
+                                {isTrading ? <ActivityIndicator color="#0f1729" /> : <Text style={styles.yesButtonText}>YES</Text>}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+
         </KeyboardAvoidingView>
     );
 }
@@ -342,4 +470,61 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     },
+    modalOverlay: {
+        flex: 1,
+        backgroundColor: 'rgba(0, 0, 0, 0.7)',
+        justifyContent: 'center',
+        alignItems: 'center',
+    },
+    modalContent: {
+        width: '85%',
+        backgroundColor: '#1a2332',
+        padding: 24,
+        borderRadius: 16,
+        borderWidth: 0.5,
+        borderColor: '#d4ff00',
+    },
+    modalText: {
+        color: '#ffffff',
+        fontSize: 16,
+        lineHeight: 24,
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        textAlign: 'center',
+        marginBottom: 30,
+    },
+    modalActions: {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        gap: 15,
+    },
+    noButton: {
+        flex: 1,
+        paddingVertical: 14,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: 'transparent',
+        borderWidth: 1,
+        borderColor: '#d4ff00',
+    },
+    noButtonText: {
+        color: '#d4ff00',
+        fontSize: 16,
+        fontWeight: 'bold',
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    },
+    yesButton: {
+        flex: 1,
+        paddingVertical: 14,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: '#d4ff00',
+    },
+    yesButtonText: {
+        color: '#0f1729',
+        fontSize: 16,
+        fontWeight: 'bold',
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    }
 });
