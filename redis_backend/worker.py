@@ -49,11 +49,12 @@ def fetch_binance_data(args):
         sparkline = []
         if resp_k.status_code == 200:
             sparkline = [float(k[4]) for k in resp_k.json()]
-        return {
+            return {
             "id": coin_id,
+            "token_id": token_id,
             "symbol": ticker,
             "name": name,
-            "image": f"https://assets.coincap.io/assets/icons/{ticker}@2x.png",
+            "image": f"https://assets.coincap.io/assets/icons/{ticker.lower()}@2x.png",
             "current_price": float(ticker_data.get('lastPrice', 0)),
             "market_cap": 0,
             "market_cap_rank": 0,

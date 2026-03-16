@@ -6,6 +6,7 @@ from web3 import Web3
 from dotenv import load_dotenv
 import ecies
 from coincurve import PrivateKey as CCPrivateKey
+import psycopg2
 
 load_dotenv()
 
@@ -13,6 +14,7 @@ client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
 
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
+chain_id = w3.eth.chain_id
 private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
@@ -36,6 +38,17 @@ def hash_nodes(l, r):
     hash_proc.stdin.write(f"hash {l} {r}\n")
     hash_proc.stdin.flush()
     return hash_proc.stdout.readline().strip()
+
+print("Se reseteaza baza de date PostgreSQL...")
+try:
+    conn = psycopg2.connect(os.environ.get("SUPABASE_DB_URL"))
+    conn.autocommit = True
+    with conn.cursor() as cursor:
+        cursor.execute("TRUNCATE TABLE auth_user RESTART IDENTITY CASCADE;")
+    conn.close()
+    print("PostgreSQL resetat. Urmatorul user va avea ID: 1.")
+except Exception as e:
+    print(f"Eroare la resetarea PostgreSQL: {e}")
 
 db.accounts.delete_many({})
 db.merkle_tree.delete_many({})
@@ -84,7 +97,7 @@ db.merkle_tree.insert_one({"root": new_root})
 
 nonce = w3.eth.get_transaction_count(my_address)
 tx = exchange_contract.functions.initializeState(int(new_root)).build_transaction({
-    "chainId": int(os.environ.get("CHAIN_ID", 1337)),
+    "chainId": chain_id,
     "gasPrice": w3.eth.gas_price,
     "gas": 3000000,
     "from": my_address,
@@ -94,5 +107,5 @@ signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
 tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
 w3.eth.wait_for_transaction_receipt(tx_hash)
 
-print(f"Sistem Resetat! Noul Root L1: {new_root}")
+print(f"System Reset, new root: {new_root}")
 hash_proc.terminate()

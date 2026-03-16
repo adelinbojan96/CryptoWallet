@@ -12,12 +12,12 @@ import {
     ScrollView,
     Image,
     Modal,
-    ActivityIndicator,
     Alert
 } from 'react-native';
 import {ArrowDown} from 'lucide-react-native';
 import {LineChart} from 'react-native-chart-kit';
 import { AuthContext } from '../components/AccountDetails';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -54,8 +54,6 @@ export default function CoinView({route}) {
     const toggleDirection = () => {
         const nextIsUsdToCoin = !isUsdToCoin;
         setIsUsdToCoin(nextIsUsdToCoin);
-        setTopAmount(bottomAmount);
-        setBottomAmount(topAmount);
 
         Animated.parallel([
             Animated.timing(rotateAnim, {
@@ -77,6 +75,7 @@ export default function CoinView({route}) {
             ]),
         ]).start();
     };
+
     const handleTopChange = (text) => {
         const val = text.replace(',', '.');
         setTopAmount(val);
@@ -84,35 +83,23 @@ export default function CoinView({route}) {
             setBottomAmount('');
             return;
         }
-
-        if (isUsdToCoin) {
-            setBottomAmount((parseFloat(val) / currentPrice).toFixed(6));
-        } else {
-            setBottomAmount((parseFloat(val) * currentPrice).toFixed(2));
-        }
+        setBottomAmount((parseFloat(val) / currentPrice).toFixed(6));
     };
 
     const handleBottomChange = (text) => {
         const val = text.replace(',', '.');
         setBottomAmount(val);
-
         if (!val || isNaN(parseFloat(val)) || currentPrice === 0) {
             setTopAmount('');
             return;
         }
-
-        if (isUsdToCoin) {
-            setTopAmount((parseFloat(val) * currentPrice).toFixed(2));
-        } else {
-            setTopAmount((parseFloat(val) / currentPrice).toFixed(6));
-        }
+        setTopAmount((parseFloat(val) * currentPrice).toFixed(2));
     };
 
     const executeTrade = async () => {
+        setConfirmModalVisible(false);
         setIsTrading(true);
         try {
-            const usdVal = isUsdToCoin ? parseFloat(topAmount) : parseFloat(bottomAmount);
-
             const response = await fetch('http://100.126.72.9:8088/api/gateway/trade/', {
                 method: 'POST',
                 headers: {
@@ -120,19 +107,31 @@ export default function CoinView({route}) {
                 },
                 body: JSON.stringify({
                     action: 'swap',
-                    user_id: user.id || 1,
-                    usd_amount: usdVal,
+                    user_id: user.id ,
+                    usd_amount: parseFloat(topAmount),
                     crypto_slug: coin.id,
-                    crypto_token_id: coin.token_id || 1,
+                    crypto_token_id: coin.token_id,
                     direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd"
                 })
             });
 
             const data = await response.json();
             setIsTrading(false);
-            setConfirmModalVisible(false);
 
             if (response.ok && data.status === "success") {
+                console.log(user.id + " "  + coin.token_id);
+                const newTx = {
+                    id: Date.now(),
+                    title: isUsdToCoin ? `Bought ${coinSymbol}` : `Sold ${coinSymbol}`,
+                    amount: isUsdToCoin ? `+${bottomAmount} ${coinSymbol}` : `-${bottomAmount} ${coinSymbol}`,
+                    date: new Date().toLocaleDateString(),
+                    type: isUsdToCoin ? 'bought' : 'sold'
+                };
+
+                const existing = await AsyncStorage.getItem('session_txs');
+                const txs = existing ? JSON.parse(existing) : [];
+                await AsyncStorage.setItem('session_txs', JSON.stringify([newTx, ...txs]));
+
                 Alert.alert("Success", `Transaction completed successfully!\nTx Hash: ${data.tx_crypto?.substring(0, 10)}...`);
                 setTopAmount('');
                 setBottomAmount('');
@@ -145,7 +144,6 @@ export default function CoinView({route}) {
             }
         } catch (error) {
             setIsTrading(false);
-            setConfirmModalVisible(false);
             Alert.alert("Transaction Failed", "Network error. Please try again.");
         }
     };
@@ -240,7 +238,7 @@ export default function CoinView({route}) {
                             onChangeText={handleTopChange}
                         />
                         <Text style={styles.currencyLabel}>
-                            {isUsdToCoin ? 'USD' : coinSymbol}
+                            USD
                         </Text>
                     </View>
 
@@ -267,7 +265,7 @@ export default function CoinView({route}) {
                             onChangeText={handleBottomChange}
                         />
                         <Text style={styles.currencyLabel}>
-                            {isUsdToCoin ? coinSymbol : 'USD'}
+                            {coinSymbol}
                         </Text>
                     </View>
                 </View>
@@ -283,7 +281,7 @@ export default function CoinView({route}) {
                     }}
                 >
                     <Text style={styles.submitButtonText}>
-                        Trade {isUsdToCoin ? 'USD' : coinSymbol} to {isUsdToCoin ? coinSymbol : 'USD'}
+                        {isUsdToCoin ? `Buy ${coinSymbol} with USD` : `Sell ${coinSymbol} for USD`}
                     </Text>
                 </TouchableOpacity>
             </ScrollView>
@@ -292,14 +290,21 @@ export default function CoinView({route}) {
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <Text style={styles.modalText}>
-                            Do you confirm that you want to buy <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{isUsdToCoin ? bottomAmount : topAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{isUsdToCoin ? topAmount : bottomAmount}</Text> USD?
+                            {isUsdToCoin ? (
+                                <Text>
+                                    Do you confirm that you want to buy <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?
+                                </Text>
+                            ) : (
+                                <Text>
+                                    Do you confirm that you want to sell <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?
+                                </Text>
+                            )}
                         </Text>
 
                         <View style={styles.modalActions}>
                             <TouchableOpacity
                                 onPress={() => setConfirmModalVisible(false)}
                                 style={styles.noButton}
-                                disabled={isTrading}
                             >
                                 <Text style={styles.noButtonText}>NO</Text>
                             </TouchableOpacity>
@@ -307,14 +312,21 @@ export default function CoinView({route}) {
                             <TouchableOpacity
                                 onPress={executeTrade}
                                 style={styles.yesButton}
-                                disabled={isTrading}
                             >
-                                {isTrading ? <ActivityIndicator color="#0f1729" /> : <Text style={styles.yesButtonText}>YES</Text>}
+                                <Text style={styles.yesButtonText}>YES</Text>
                             </TouchableOpacity>
                         </View>
                     </View>
                 </View>
             </Modal>
+
+            {isTrading && (
+                <View style={styles.loadingContainer}>
+                    <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
+                    <Text style={styles.loadingText}>Transaction in process</Text>
+                    <Text style={styles.subText}>This might take a while.</Text>
+                </View>
+            )}
 
         </KeyboardAvoidingView>
     );
@@ -390,18 +402,6 @@ const styles = StyleSheet.create({
         marginBottom: 32,
         alignItems: 'center',
         overflow: 'hidden',
-    },
-    yAxisHeader: {
-        width: '90%',
-        paddingHorizontal: 20,
-        marginBottom: 10,
-    },
-    yAxisTitle: {
-        color: '#9ca3af',
-        fontSize: 12,
-        fontWeight: '600',
-        textTransform: 'uppercase',
-        letterSpacing: 0.5,
     },
     chart: {
         marginVertical: 0,
@@ -526,5 +526,30 @@ const styles = StyleSheet.create({
         fontSize: 16,
         fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    },
+    loadingContainer: {
+        position: 'absolute',
+        top: 0, left: 0, right: 0, bottom: 0,
+        backgroundColor: 'rgba(15, 27, 45, 0.95)',
+        justifyContent: 'center',
+        alignItems: 'center',
+        zIndex: 999
+    },
+    loadingGif: {
+        width: 150,
+        height: 150
+    },
+    loadingText: {
+        marginTop: 20,
+        color: '#C8E62E',
+        fontSize: 18,
+        fontWeight: 'bold',
+        fontFamily: 'monospace'
+    },
+    subText: {
+        color: '#ece5e5',
+        fontSize: 12,
+        marginTop: 10,
+        fontFamily: 'monospace'
     }
 });

@@ -12,7 +12,7 @@ from dotenv import load_dotenv
 from web3 import Web3
 import ecies
 from decimal import Decimal
-
+import traceback
 load_dotenv()
 
 client = MongoClient(os.environ.get("MONGO_URI"))
@@ -95,12 +95,12 @@ def submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver):
     receiver_id = int(pubSignals[2])
     new_sender_comm = int(pubSignals[3])
     new_receiver_comm = int(pubSignals[4])
-
+    chain_id = w3.eth.chain_id
     nonce = w3.eth.get_transaction_count(my_address)
     tx = exchange_contract.functions.executePrivateTrade(
         pA, pB, pC, pubSignals, sender_id, receiver_id, new_sender_comm, new_receiver_comm, enc_sender, enc_receiver
     ).build_transaction({
-        "chainId": int(os.environ.get("CHAIN_ID", 1337)),
+        "chainId": chain_id,
         "gasPrice": w3.eth.gas_price,
         "gas": 3000000,
         "from": my_address,
@@ -298,4 +298,6 @@ def execute_zk_trade(request):
             })
         return JsonResponse({"status": "error", "message": "Unknown action."}, status=400)
     except Exception as e:
+        print(f"CRITICAL ERROR in trade: {e}")
+        traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)

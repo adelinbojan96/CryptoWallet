@@ -12,3 +12,4 @@ python-dotenv
 cryptography
 cffi>=2.0.0
 pycparser
+redis

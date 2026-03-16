@@ -4,7 +4,8 @@ import threading
 import hashlib
 import os
 from cryptography.fernet import Fernet
-
+import psycopg2
+import redis
 import requests
 from django.contrib.auth.models import User
 from django.core import signing
@@ -21,6 +22,7 @@ from .serializers import RegisterSerializer, LoginSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 from pymongo import MongoClient
 from dotenv import load_dotenv
+import json
 
 load_dotenv()
 ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
@@ -126,6 +128,7 @@ class GoogleAuthView(APIView):
             return Response({
                 "status": "logged_in",
                 "message": "Login Successful via Google",
+                "id": user.id,
                 "username": user.username,
                 "wallet_address": profile.wallet_address,
                 "access": str(refresh.access_token),
@@ -358,6 +361,7 @@ class LoginView(APIView):
 
             return Response({
                 "message": "Login Successful",
+                "id": user.id,
                 "username": user.username,
                 "wallet_address": wallet_address,
                 "access": str(refresh.access_token),
@@ -442,3 +446,96 @@ class BalanceView(APIView):
                 "status": "error",
                 "message": str(e)
             }, status=500)
+
+class CurrenciesView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, user_id):
+        try:
+            load_dotenv()
+            mongo_uri = os.environ.get("MONGO_URI")
+            db_url = os.environ.get("DATABASE_URL")
+            redis_host = os.environ.get("REDIS_HOST", "localhost")
+
+            client = MongoClient(mongo_uri)
+            db = client["CryptoWalletDB"]
+
+            user_assets = list(db.accounts.find({
+                "user_id": int(user_id),
+                "token_id": {"$ne": 0}
+            }))
+
+            conn = psycopg2.connect(db_url)
+            cursor = conn.cursor()
+            cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE AND token_id != 0;")
+
+            db_tokens = {}
+            for row in cursor.fetchall():
+                t_id, slug, ticker, name = row
+                db_tokens[t_id] = {
+                    "slug": slug,
+                    "ticker": ticker.upper(),
+                    "name": name
+                }
+            conn.close()
+
+            r = redis.Redis(host=redis_host, port=6379, db=0, decode_responses=True)
+
+            total_crypto_usd = 0.0
+            assets_data = []
+
+            ui_colors = ["#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5", "#FF5733", "#00C2FF", "#FF33A6", "#33FFB5", "#F0E68C"]
+
+            for acc in user_assets:
+                bal_str = acc.get("balance", "0")
+                bal_float = float(bal_str) / (10**18)
+
+                if bal_float > 0:
+                    t_id = acc.get("token_id")
+                    token_info = db_tokens.get(t_id)
+
+                    if token_info:
+                        slug = token_info["slug"]
+                        redis_data = r.get(f"price:{slug}")
+
+                        current_price = 0.0
+                        if redis_data:
+                            parsed_data = json.loads(redis_data)
+                            current_price = float(parsed_data.get("current_price", 0.0))
+
+                        fiat_value = bal_float * current_price
+                        total_crypto_usd += fiat_value
+
+                        color = ui_colors[t_id % len(ui_colors)]
+
+                        assets_data.append({
+                            "token_id": t_id,
+                            "name": token_info["name"],
+                            "ticker": token_info["ticker"],
+                            "color": color,
+                            "balance_crypto": bal_float,
+                            "fiat_value": fiat_value,
+                            "current_price": current_price
+                        })
+
+            for asset in assets_data:
+                if total_crypto_usd > 0:
+                    asset["percentage"] = (asset["fiat_value"] / total_crypto_usd) * 100
+                else:
+                    asset["percentage"] = 0.0
+
+            assets_data = sorted(assets_data, key=lambda x: x["percentage"], reverse=True)
+
+            profit_usd = 0.0
+            profit_percentage = 0.0
+
+            return Response({
+                "status": "success",
+                "total_crypto_usd": total_crypto_usd,
+                "profit_usd": profit_usd,
+                "profit_percentage": profit_percentage,
+                "assets": assets_data
+            }, status=200)
+
+        except Exception as e:
+            return Response({"status": "error", "message": str(e)}, status=500)

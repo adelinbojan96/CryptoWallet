@@ -1,2 +1,9 @@
 # CryptoWallet
 Start the client (RN): HOST=100.126.72.9 REACT_NATIVE_PACKAGER_HOSTNAME=100.126.72.9 npx expo start
+
+COMANDA LUI ZEUS PENTRU ARCH LINUX CAND FOLOSESC GANACHE: 
+sudo ufw disable
+sudo systemctl stop ufw
+
+comanda sa deschid ganache local:
+ganache-cli -h 0.0.0.0 -p 7545 --mnemonic "brand clog two layer thing modify elite youth stand message wink place" --db ./ganache_data

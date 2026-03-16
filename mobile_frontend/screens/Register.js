@@ -134,7 +134,8 @@ export default function Register({ navigation }) {
                                 email: email,
                             };
 
-                            await login(userData);
+                            await login({ ...loginData, ...userData });
+
                             navigation.replace('HomeDashboard', {
                                 username: username,
                                 wallet_address: generatedWallet.address

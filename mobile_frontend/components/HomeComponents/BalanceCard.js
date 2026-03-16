@@ -14,7 +14,7 @@ export function BalanceCard({ username, wallet_address }) {
     const [isLoading, setIsLoading] = useState(false);
     const flipAnimation = useRef(new Animated.Value(0)).current;
 
-    const displayName = user?.full_name || username || 'Unknown User';
+    const displayName = username || 'Unknown User';
 
     const TENDERLY_RPC_URL = "https://virtual.mainnet.eu.rpc.tenderly.co/97361afb-b5f7-463c-9041-6eada2d7e256";
     const EXCHANGE_ADDRESS="0x15F2Cb0c26A974c4717E1372684c0580eE875aDB";

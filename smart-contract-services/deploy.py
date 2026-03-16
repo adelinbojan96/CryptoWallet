@@ -26,26 +26,47 @@ compiled_sol = compile_standard({
 
 w3_provider = os.environ.get("WEB3_PROVIDER")
 w3 = Web3(Web3.HTTPProvider(w3_provider))
-chain_id = int(os.environ.get("CHAIN_ID", 1337))
+
+# MODIFICARE: Citim Chain ID direct de la nod, nu din .env
+chain_id = w3.eth.chain_id
+print(f"Connected to Ganache. Using Chain ID: {chain_id}")
+
 my_address = os.environ.get("MY_ADDRESS")
 private_key = os.environ.get("PRIVATE_KEY")
 
 v_bytecode = compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["evm"]["bytecode"]["object"]
 v_abi = compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["abi"]
 VerifierContract = w3.eth.contract(abi=v_abi, bytecode=v_bytecode)
-tx = VerifierContract.constructor().build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+
+tx = VerifierContract.constructor().build_transaction({
+    "chainId": chain_id,
+    "gasPrice": w3.eth.gas_price,
+    "from": my_address,
+    "nonce": w3.eth.get_transaction_count(my_address)
+})
 signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
 v_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
 
 e_bytecode = compiled_sol["contracts"]["ZkPrivacyExchange.sol"]["ZkPrivacyExchange"]["evm"]["bytecode"]["object"]
 e_abi = compiled_sol["contracts"]["ZkPrivacyExchange.sol"]["ZkPrivacyExchange"]["abi"]
 ExchangeContract = w3.eth.contract(abi=e_abi, bytecode=e_bytecode)
-tx = ExchangeContract.constructor(v_receipt.contractAddress).build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+
+tx = ExchangeContract.constructor(v_receipt.contractAddress).build_transaction({
+    "chainId": chain_id,
+    "gasPrice": w3.eth.gas_price,
+    "from": my_address,
+    "nonce": w3.eth.get_transaction_count(my_address)
+})
 signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
 e_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
 
 exchange = w3.eth.contract(address=e_receipt.contractAddress, abi=e_abi)
-tx = exchange.functions.initializeState(0).build_transaction({"chainId": chain_id, "gasPrice": w3.eth.gas_price, "from": my_address, "nonce": w3.eth.get_transaction_count(my_address)})
+tx = exchange.functions.initializeState(0).build_transaction({
+    "chainId": chain_id,
+    "gasPrice": w3.eth.gas_price,
+    "from": my_address,
+    "nonce": w3.eth.get_transaction_count(my_address)
+})
 signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
 w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
 
@@ -54,3 +75,4 @@ with open("ZkPrivacyExchange_abi.json", "w") as f:
 
 print(f"DEPLOY SUCCESSFUL! COPY THIS TO .ENV:")
 print(f"EXCHANGE_ADDRESS={e_receipt.contractAddress}")
+# De asemenea, actualizeaza manual CHAIN_ID in .env cu {chain_id} daca vrei sa fii sigur

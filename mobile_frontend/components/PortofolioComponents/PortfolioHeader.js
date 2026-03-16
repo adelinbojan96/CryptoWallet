@@ -1,11 +1,13 @@
-import React from 'react';
+import React, {useContext} from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { SlidersHorizontal } from 'lucide-react-native';
+import { AuthContext } from '../AccountDetails';
 
 export function PortfolioHeader() {
+    const { user } = useContext(AuthContext);
     return (
         <View style={styles.container}>
-            <Text style={styles.title}>Personal Portfolio</Text>
+            <Text style={styles.title}>Amount Invested</Text>
 
             <TouchableOpacity
                 style={styles.button}
@@ -26,9 +28,9 @@ const styles = StyleSheet.create({
         paddingVertical: 60,
     },
     title: {
-        color: 'white',
-        fontSize: 20,
-        fontWeight: 'bold',
+        color: "#8A95A7",
+        fontSize: 18,
+        paddingLeft: 12,
     },
     button: {
         padding: 8,
