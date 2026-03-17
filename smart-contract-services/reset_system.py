@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 import ecies
 from coincurve import PrivateKey as CCPrivateKey
 import psycopg2
+from cryptography.fernet import Fernet
 
 load_dotenv()
 
@@ -21,6 +22,14 @@ contract_address = os.environ.get("EXCHANGE_ADDRESS")
 
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
 pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
+
+master_key = os.environ.get("MASTER_ENCRYPTION_KEY")
+if not master_key:
+    master_key = Fernet.generate_key().decode()
+    print(f"\n[!!! ATENTIE !!!] S-a generat o cheie Master noua.")
+    print(f"COPIAZA ASTA IN .env: MASTER_ENCRYPTION_KEY={master_key}\n")
+
+cipher = Fernet(master_key.encode())
 
 with open("ZkPrivacyExchange_abi.json", "r") as f:
     exchange_abi = json.load(f)
@@ -59,29 +68,39 @@ pool_balance = str(1000000 * (10**18))
 for i in range(256):
     if i < 31:
         t_id = i
-        bal = pool_balance if i <= 5 else "0"
+        bal = pool_balance
+
+        state_dict = {
+            "balance": bal,
+            "salt": "0",
+            "nonce": 0,
+            "cost_basis": "0"
+        }
+
+        state_bytes = json.dumps(state_dict).encode("utf-8")
+        enc_state = cipher.encrypt(state_bytes).decode('utf-8')
+
+        comm = get_commitment(t_id, bal, "0", 0)
+
         acc = {
             "account_id": i,
             "user_id": 0,
             "token_id": t_id,
-            "balance": bal,
-            "salt": "0",
-            "nonce": 0,
-            "public_key": pool_public_key
+            "public_key": pool_public_key,
+            "commitment": comm,
+            "encrypted_state": enc_state
         }
     else:
+        comm = get_commitment(i % 31, "0", "0", 0)
         acc = {
             "account_id": i,
             "user_id": -1,
             "token_id": i % 31,
-            "balance": "0",
-            "salt": "0",
-            "nonce": 0,
-            "public_key": ""
+            "public_key": "",
+            "commitment": comm,
+            "encrypted_state": ""
         }
 
-    comm = get_commitment(acc["token_id"], acc["balance"], acc["salt"], acc["nonce"])
-    acc["commitment"] = comm
     db.accounts.insert_one(acc)
     leaves.append(comm)
 

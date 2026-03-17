@@ -27,11 +27,17 @@ import json
 load_dotenv()
 ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
 VISION_SERVICE_URL = os.environ.get("VISION_SERVICE_URL")
-FERNET_KEY = os.environ.get("FERNET_KEY")
 
+FERNET_KEY = os.environ.get("FERNET_KEY")
 if not FERNET_KEY:
     FERNET_KEY = Fernet.generate_key().decode()
 cipher = Fernet(FERNET_KEY.encode())
+
+MASTER_ENCRYPTION_KEY = os.environ.get("MASTER_ENCRYPTION_KEY")
+if MASTER_ENCRYPTION_KEY:
+    db_cipher = Fernet(MASTER_ENCRYPTION_KEY.encode())
+else:
+    db_cipher = None
 
 def encrypt_val(val):
     return cipher.encrypt(val.encode()).decode() if val else ""
@@ -44,6 +50,18 @@ def decrypt_val(val):
 
 def hash_val(val):
     return hashlib.sha256(val.lower().encode()).hexdigest() if val else ""
+
+# HELPER: Decripteaza state-ul din Mongo
+def get_decrypted_state(account_doc):
+    if account_doc and "encrypted_state" in account_doc and account_doc["encrypted_state"]:
+        if db_cipher:
+            try:
+                decrypted = db_cipher.decrypt(account_doc["encrypted_state"].encode('utf-8')).decode('utf-8')
+                return json.loads(decrypted)
+            except Exception as e:
+                print(f"Decryption error: {e}")
+                pass
+    return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
 
 class ZkTradeProxyView(APIView):
     permission_classes = [AllowAny]
@@ -123,7 +141,7 @@ class GoogleAuthView(APIView):
         try:
             profile = UserProfile.objects.get(email_hash=hashed_email)
             user = profile.user
-            refresh = RefreshToken.for_user(user) # GENERARE JWT
+            refresh = RefreshToken.for_user(user)
 
             return Response({
                 "status": "logged_in",
@@ -332,6 +350,7 @@ class VerifyEmailView(APIView):
             return HttpResponse("<h2 style='font-family: sans-serif; text-align: center;'>Invalid verification link.</h2>", status=400)
         except Exception as e:
             return HttpResponse(f"<h2 style='font-family: sans-serif; text-align: center;'>Error: {str(e)}</h2>", status=400)
+
 class CheckVerificationStatusView(APIView):
     permission_classes = [AllowAny]
 
@@ -422,10 +441,8 @@ class BalanceView(APIView):
 
     def get(self, request, user_id):
         try:
-            load_dotenv()
             mongo_uri = os.environ.get("MONGO_URI")
             client = MongoClient(mongo_uri)
-
             db = client["CryptoWalletDB"]
 
             usd_account = db.accounts.find_one({
@@ -433,7 +450,9 @@ class BalanceView(APIView):
                 "token_id": 0
             })
 
-            balance = usd_account.get("balance", 0) if usd_account else 0
+            # Extragem si decriptam starea pentru a lua USD balance
+            state = get_decrypted_state(usd_account)
+            balance = state.get("balance", "0") if usd_account else "0"
 
             return Response({
                 "status": "success",
@@ -452,7 +471,6 @@ class CurrenciesView(APIView):
 
     def get(self, request, user_id):
         try:
-            load_dotenv()
             mongo_uri = os.environ.get("MONGO_URI")
             db_url = os.environ.get("DATABASE_URL")
             redis_host = os.environ.get("REDIS_HOST", "localhost")
@@ -482,13 +500,18 @@ class CurrenciesView(APIView):
             r = redis.Redis(host=redis_host, port=6379, db=0, decode_responses=True)
 
             total_crypto_usd = 0.0
+            total_cost_usd = 0.0
             assets_data = []
 
             ui_colors = ["#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5", "#FF5733", "#00C2FF", "#FF33A6", "#33FFB5", "#F0E68C"]
 
             for acc in user_assets:
-                bal_str = acc.get("balance", "0")
+                state = get_decrypted_state(acc)
+                bal_str = state.get("balance", "0")
+                cost_basis_str = state.get("cost_basis", "0")
+
                 bal_float = float(bal_str) / (10**18)
+                cost_basis_float = float(cost_basis_str) / (10**18)
 
                 if bal_float > 0:
                     t_id = acc.get("token_id")
@@ -505,8 +528,12 @@ class CurrenciesView(APIView):
 
                         fiat_value = bal_float * current_price
                         total_crypto_usd += fiat_value
+                        total_cost_usd += cost_basis_float
 
                         color = ui_colors[t_id % len(ui_colors)]
+
+                        asset_profit_usd = fiat_value - cost_basis_float
+                        asset_profit_percentage = ((fiat_value / cost_basis_float) - 1) * 100 if cost_basis_float > 0 else 0.0
 
                         assets_data.append({
                             "token_id": t_id,
@@ -515,7 +542,10 @@ class CurrenciesView(APIView):
                             "color": color,
                             "balance_crypto": bal_float,
                             "fiat_value": fiat_value,
-                            "current_price": current_price
+                            "current_price": current_price,
+                            "cost_basis": cost_basis_float,
+                            "profit_usd": asset_profit_usd,
+                            "profit_percentage": asset_profit_percentage
                         })
 
             for asset in assets_data:
@@ -526,8 +556,8 @@ class CurrenciesView(APIView):
 
             assets_data = sorted(assets_data, key=lambda x: x["percentage"], reverse=True)
 
-            profit_usd = 0.0
-            profit_percentage = 0.0
+            profit_usd = total_crypto_usd - total_cost_usd
+            profit_percentage = ((total_crypto_usd / total_cost_usd) - 1) * 100 if total_cost_usd > 0 else 0.0
 
             return Response({
                 "status": "success",
