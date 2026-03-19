@@ -18,7 +18,7 @@ import {ArrowDown} from 'lucide-react-native';
 import {LineChart} from 'react-native-chart-kit';
 import { AuthContext } from '../components/AccountDetails';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-
+import { WalletService } from '../components/WalletService';
 const screenWidth = Dimensions.get('window').width;
 
 export default function CoinView({route}) {
@@ -100,26 +100,61 @@ export default function CoinView({route}) {
         setConfirmModalVisible(false);
         setIsTrading(true);
         try {
+            console.log("Fetching encrypted states from server...");
+
+            const usdResp = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${user.id}/`);
+            const usdData = await usdResp.json();
+
+            const currenciesResp = await fetch(`http://100.126.72.9:8088/api/gateway/currencies/${user.id}/`);
+            const currenciesData = await currenciesResp.json();
+
+            const targetCoin = currenciesData.assets?.find(a => a.token_id === coin.token_id);
+            const encCryptoState = targetCoin?.encrypted_state || "";
+
+            let userUsdState = { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
+            if (usdData.encrypted_usd_state) {
+                userUsdState = await WalletService.decryptL1Data(usdData.encrypted_usd_state);
+            }
+
+            let userCryptoState = { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
+            if (encCryptoState) {
+                userCryptoState = await WalletService.decryptL1Data(encCryptoState);
+            }
+
+            console.log("Decrypted USD State:", userUsdState);
+            console.log("Decrypted Crypto State:", userCryptoState);
+
+            const tradePayload = {
+                action: 'swap',
+                user_id: user.id,
+                usd_amount: parseFloat(topAmount),
+                crypto_slug: coin.id,
+                crypto_token_id: coin.token_id,
+                direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd",
+
+                user_usd_balance: userUsdState.balance,
+                user_usd_salt: userUsdState.salt,
+                user_usd_nonce: userUsdState.nonce,
+                user_usd_cost: userUsdState.cost_basis,
+
+                user_crypto_balance: userCryptoState.balance,
+                user_crypto_salt: userCryptoState.salt,
+                user_crypto_nonce: userCryptoState.nonce,
+                user_crypto_cost: userCryptoState.cost_basis
+            };
+
             const response = await fetch('http://100.126.72.9:8088/api/gateway/trade/', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({
-                    action: 'swap',
-                    user_id: user.id ,
-                    usd_amount: parseFloat(topAmount),
-                    crypto_slug: coin.id,
-                    crypto_token_id: coin.token_id,
-                    direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd"
-                })
+                body: JSON.stringify(tradePayload)
             });
 
             const data = await response.json();
             setIsTrading(false);
 
             if (response.ok && data.status === "success") {
-                console.log(user.id + " "  + coin.token_id);
                 const newTx = {
                     id: Date.now(),
                     title: isUsdToCoin ? `Bought ${coinSymbol}` : `Sold ${coinSymbol}`,
@@ -136,7 +171,7 @@ export default function CoinView({route}) {
                 setTopAmount('');
                 setBottomAmount('');
             } else {
-                if (data.message === "Insufficient funds") {
+                if (data.message === "Insufficient funds" || data.message?.includes("Insufficient")) {
                     Alert.alert("Transaction Failed", "You do not have sufficient funds.");
                 } else {
                     Alert.alert("Transaction Failed", data.message || "An unexpected error occurred.");
@@ -144,7 +179,8 @@ export default function CoinView({route}) {
             }
         } catch (error) {
             setIsTrading(false);
-            Alert.alert("Transaction Failed", "Network error. Please try again.");
+            console.error("Trade execution error:", error);
+            Alert.alert("Transaction Failed", "Network error or decryption failed. Please try again.");
         }
     };
 

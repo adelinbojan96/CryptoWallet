@@ -1,6 +1,8 @@
 pragma circom 2.0.0;
 include "circomlib/circuits/poseidon.circom";
 include "circomlib/circuits/comparators.circom";
+include "circomlib/circuits/bitify.circom";
+include "circomlib/circuits/pedersen.circom";
 
 template HashLeftRight() {
     signal input left;
@@ -49,6 +51,26 @@ template MerkleTreeUpdater(levels) {
     root <== current[levels];
 }
 
+template PedersenCommitment() {
+    signal input balance;
+    signal input salt;
+    signal output out;
+
+    component n2b_bal = Num2Bits(128);
+    n2b_bal.in <== balance;
+
+    component n2b_salt = Num2Bits(128);
+    n2b_salt.in <== salt;
+
+    component ped = Pedersen(256);
+    for (var i = 0; i < 128; i++) {
+        ped.in[i] <== n2b_bal.out[i];
+        ped.in[i + 128] <== n2b_salt.out[i];
+    }
+
+    out <== ped.out[0];
+}
+
 template Trade(levels) {
     signal input tokenId;
     signal input amount;
@@ -87,11 +109,14 @@ template Trade(levels) {
     }
     receiverId <== receiverIdSum[levels];
 
-    component senderOldHasher = Poseidon(4);
+    component senderOldPed = PedersenCommitment();
+    senderOldPed.balance <== senderBalance;
+    senderOldPed.salt <== senderSalt;
+
+    component senderOldHasher = Poseidon(3);
     senderOldHasher.inputs[0] <== tokenId;
-    senderOldHasher.inputs[1] <== senderBalance;
-    senderOldHasher.inputs[2] <== senderSalt;
-    senderOldHasher.inputs[3] <== senderNonce;
+    senderOldHasher.inputs[1] <== senderOldPed.out;
+    senderOldHasher.inputs[2] <== senderNonce;
 
     component senderOldTree = MerkleTreeUpdater(levels);
     senderOldTree.leaf <== senderOldHasher.out;
@@ -106,11 +131,14 @@ template Trade(levels) {
     lessEq.in[1] <== senderBalance;
     lessEq.out === 1;
 
-    component senderNewHasher = Poseidon(4);
+    component senderNewPed = PedersenCommitment();
+    senderNewPed.balance <== senderBalance - amount - fee;
+    senderNewPed.salt <== senderSalt;
+
+    component senderNewHasher = Poseidon(3);
     senderNewHasher.inputs[0] <== tokenId;
-    senderNewHasher.inputs[1] <== senderBalance - amount - fee;
-    senderNewHasher.inputs[2] <== senderSalt;
-    senderNewHasher.inputs[3] <== senderNonce + 1;
+    senderNewHasher.inputs[1] <== senderNewPed.out;
+    senderNewHasher.inputs[2] <== senderNonce + 1;
 
     newSenderCommitment <== senderNewHasher.out;
 
@@ -124,11 +152,14 @@ template Trade(levels) {
     signal midRoot;
     midRoot <== senderNewTree.root;
 
-    component receiverOldHasher = Poseidon(4);
+    component receiverOldPed = PedersenCommitment();
+    receiverOldPed.balance <== receiverBalance;
+    receiverOldPed.salt <== receiverSalt;
+
+    component receiverOldHasher = Poseidon(3);
     receiverOldHasher.inputs[0] <== tokenId;
-    receiverOldHasher.inputs[1] <== receiverBalance;
-    receiverOldHasher.inputs[2] <== receiverSalt;
-    receiverOldHasher.inputs[3] <== receiverNonce;
+    receiverOldHasher.inputs[1] <== receiverOldPed.out;
+    receiverOldHasher.inputs[2] <== receiverNonce;
 
     component receiverOldTree = MerkleTreeUpdater(levels);
     receiverOldTree.leaf <== receiverOldHasher.out;
@@ -138,11 +169,14 @@ template Trade(levels) {
     }
     midRoot === receiverOldTree.root;
 
-    component receiverNewHasher = Poseidon(4);
+    component receiverNewPed = PedersenCommitment();
+    receiverNewPed.balance <== receiverBalance + amount;
+    receiverNewPed.salt <== receiverSalt;
+
+    component receiverNewHasher = Poseidon(3);
     receiverNewHasher.inputs[0] <== tokenId;
-    receiverNewHasher.inputs[1] <== receiverBalance + amount;
-    receiverNewHasher.inputs[2] <== receiverSalt;
-    receiverNewHasher.inputs[3] <== receiverNonce + 1;
+    receiverNewHasher.inputs[1] <== receiverNewPed.out;
+    receiverNewHasher.inputs[2] <== receiverNonce + 1;
 
     newReceiverCommitment <== receiverNewHasher.out;
 

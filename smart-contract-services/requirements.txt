@@ -11,3 +11,4 @@ django-cors-headers>=4.3.0
 google-cloud-secret-manager>=2.16.0
 eciespy
 coincurve
+psycopg2-binary>=2.9.9

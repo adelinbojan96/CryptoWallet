@@ -3,27 +3,34 @@ import { View, Text, TouchableOpacity, StyleSheet, Image } from 'react-native';
 import { Bell, User } from 'lucide-react-native';
 import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
 
 const AVATAR_OPTIONS = [
-    { id: 'avatar1', source: require('..//../assets/profile_icons/lion.png') },
-    { id: 'avatar2', source: require('..//../assets/profile_icons/bear.png') },
-    { id: 'avatar3', source: require('..//../assets/profile_icons/deer.png') },
-    { id: 'avatar4', source: require('..//../assets/profile_icons/boar.png') },
+    { id: 'avatar1', source: require('../../assets/profile_icons/lion.png') },
+    { id: 'avatar2', source: require('../../assets/profile_icons/bear.png') },
+    { id: 'avatar3', source: require('../../assets/profile_icons/deer.png') },
+    { id: 'avatar4', source: require('../../assets/profile_icons/boar.png') },
 ];
 
 export function AccountHeader({ username }) {
-    const displayName = username || "Sir Alex";
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
-
     const [selectedAvatar, setSelectedAvatar] = useState(null);
 
     useEffect(() => {
         const fetchAvatar = async () => {
             if (!user || !user.username) return;
 
+            const cacheKey = `user_avatar_${user.id}`;
+
             try {
+                const cachedAvatarId = await AsyncStorage.getItem(cacheKey);
+                if (cachedAvatarId) {
+                    const cachedAvatar = AVATAR_OPTIONS.find(a => a.id === cachedAvatarId);
+                    if (cachedAvatar) setSelectedAvatar(cachedAvatar);
+                }
+
                 const token = await SecureStore.getItemAsync('jwt_token');
                 if (!token) return;
 
@@ -38,10 +45,16 @@ export function AccountHeader({ username }) {
                 if (response.ok) {
                     const data = await response.json();
                     if (data.avatar_id) {
-                        const savedAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
-                        if (savedAvatar) setSelectedAvatar(savedAvatar);
+                        if (data.avatar_id !== cachedAvatarId) {
+                            const newAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
+                            if (newAvatar) {
+                                setSelectedAvatar(newAvatar);
+                                await AsyncStorage.setItem(cacheKey, data.avatar_id);
+                            }
+                        }
                     } else {
                         setSelectedAvatar(null);
+                        await AsyncStorage.removeItem(cacheKey);
                     }
                 }
             } catch (error) {
@@ -54,7 +67,6 @@ export function AccountHeader({ username }) {
         });
 
         fetchAvatar();
-
         return unsubscribe;
     }, [user, navigation]);
 

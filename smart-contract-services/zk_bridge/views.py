@@ -13,8 +13,8 @@ from web3 import Web3
 import ecies
 from decimal import Decimal
 import traceback
-from cryptography.fernet import Fernet
-
+import psycopg2
+from coincurve import PrivateKey as CCPrivateKey
 load_dotenv()
 
 client = MongoClient(os.environ.get("MONGO_URI"))
@@ -27,10 +27,22 @@ private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
 
-master_key = os.environ.get("MASTER_ENCRYPTION_KEY")
-if not master_key:
-    raise Exception("CRITICAL: MASTER_ENCRYPTION_KEY is missing in .env")
-cipher = Fernet(master_key.encode())
+def encrypt_state_asymmetric(balance, salt, nonce, user_public_key, cost_basis="0"):
+    if not user_public_key:
+        raise ValueError("Public key is required for encryption")
+
+    state = {
+        "balance": str(balance),
+        "salt": str(salt),
+        "nonce": int(nonce),
+        "cost_basis": str(cost_basis)
+    }
+    state_json = json.dumps(state).encode('utf-8')
+
+    # Asigurăm formatul corect pentru cheia publică (fără '0x' la început)
+    clean_pub_key = user_public_key.replace("0x", "")
+    encrypted_bytes = ecies.encrypt(clean_pub_key, state_json)
+    return encrypted_bytes.hex()
 
 base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 abi_path = os.path.join(base_dir, "ZkPrivacyExchange_abi.json")
@@ -42,7 +54,6 @@ except FileNotFoundError:
         exchange_abi = json.load(f)
 
 exchange_contract = w3.eth.contract(address=contract_address, abi=exchange_abi)
-
 hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 def cleanup():
@@ -75,6 +86,21 @@ def get_merkle_proof(leaves, index):
         idx //= 2
     return proof, indices
 
+priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
+pool_private_key = priv_key_bytes.hex()
+pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
+
+def decrypt_pool_state(encrypted_hex):
+    if not encrypted_hex:
+        return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
+    try:
+        encrypted_bytes = bytes.fromhex(encrypted_hex)
+        decrypted_bytes = ecies.decrypt(pool_private_key, encrypted_bytes)
+        return json.loads(decrypted_bytes.decode('utf-8'))
+    except Exception as e:
+        print(f"Error decrypting pool state: {e}")
+        return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
+
 def build_tree_and_root(leaves):
     current_level = leaves.copy()
     for _ in range(8):
@@ -98,14 +124,15 @@ def submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver):
     pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
     pubSignals = [int(x) for x in pub_signals]
 
-    sender_id = int(pubSignals[1])
-    receiver_id = int(pubSignals[2])
-    new_sender_comm = int(pubSignals[3])
-    new_receiver_comm = int(pubSignals[4])
     chain_id = w3.eth.chain_id
     nonce = w3.eth.get_transaction_count(my_address)
     tx = exchange_contract.functions.executePrivateTrade(
-        pA, pB, pC, pubSignals, sender_id, receiver_id, new_sender_comm, new_receiver_comm, enc_sender, enc_receiver
+        pA,
+        pB,
+        pC,
+        pubSignals,
+        enc_sender,
+        enc_receiver
     ).build_transaction({
         "chainId": chain_id,
         "gasPrice": w3.eth.gas_price,
@@ -127,38 +154,35 @@ def generate_zk_proof(trade_data, proof_name, enc_sender, enc_receiver):
     tx_hash = submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver)
     return tx_hash
 
-def get_decrypted_state(account_doc):
-    if "encrypted_state" in account_doc and account_doc["encrypted_state"]:
-        decrypted = cipher.decrypt(account_doc["encrypted_state"].encode('utf-8')).decode('utf-8')
-        return json.loads(decrypted)
-    return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
+def execute_transfer(
+    sender_account_id, receiver_account_id, token_id, amount,
+    sender_public_key, receiver_public_key,
+    sender_balance, sender_salt, sender_nonce, sender_cost,
+    receiver_balance, receiver_salt, receiver_nonce, receiver_cost
+):
+    sender_balance_int = int(sender_balance)
+    if sender_balance_int < amount:
+        raise ValueError("Insufficient funds.")
 
-def execute_transfer(sender_account_id, receiver_account_id, token_id, amount, sender_public_key, receiver_public_key, usd_cost=0):
-    s_acc = db.accounts.find_one({"account_id": sender_account_id})
-    r_acc = db.accounts.find_one({"account_id": receiver_account_id})
+    receiver_balance_int = int(receiver_balance)
 
-    s_state = get_decrypted_state(s_acc)
-    r_state = get_decrypted_state(r_acc)
-
-    sender_balance_int = int(s_state["balance"])
-    receiver_balance_int = int(r_state["balance"])
-    s_salt = s_state["salt"]
-    s_nonce = int(s_state["nonce"])
-    r_salt = r_state["salt"]
-    r_nonce = int(r_state["nonce"])
-
-    accounts = {acc["account_id"]: acc for acc in db.accounts.find()}
+    # Reconstruim arborele din DB (Doar pentru ID-uri valide)
+    accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}})
     zero_comm = get_commitment(0, 0, 0, 0)
     leaves = [zero_comm] * 256
-    for acc_id, acc in accounts.items():
-        leaves[acc_id] = acc["commitment"]
+
+    for acc in accounts_cursor:
+        leaves[acc["account_id"]] = acc["commitment"]
 
     old_root = build_tree_and_root(leaves)
     s_proof, s_indices = get_merkle_proof(leaves, sender_account_id)
 
-    mid_leaves = leaves.copy()
-    mid_leaves[sender_account_id] = get_commitment(token_id, sender_balance_int - amount, s_salt, s_nonce + 1)
+    new_s_balance = sender_balance_int - amount
+    new_s_nonce = int(sender_nonce) + 1
+    new_s_comm = get_commitment(token_id, new_s_balance, sender_salt, new_s_nonce)
 
+    mid_leaves = leaves.copy()
+    mid_leaves[sender_account_id] = new_s_comm
     r_proof, r_indices = get_merkle_proof(mid_leaves, receiver_account_id)
 
     trade_input = {
@@ -168,57 +192,62 @@ def execute_transfer(sender_account_id, receiver_account_id, token_id, amount, s
         "fee": "0",
         "senderBalance": str(sender_balance_int),
         "receiverBalance": str(receiver_balance_int),
-        "senderNonce": str(s_nonce),
-        "receiverNonce": str(r_nonce),
-        "senderSalt": str(s_salt),
-        "receiverSalt": str(r_salt),
+        "senderNonce": str(sender_nonce),
+        "receiverNonce": str(receiver_nonce),
+        "senderSalt": str(sender_salt),
+        "receiverSalt": str(receiver_salt),
         "senderPathElements": [str(x) for x in s_proof],
         "senderPathIndices": [str(x) for x in s_indices],
         "receiverPathElements": [str(x) for x in r_proof],
         "receiverPathIndices": [str(x) for x in r_indices]
     }
 
-    mid_leaves[receiver_account_id] = get_commitment(token_id, receiver_balance_int + amount, r_salt, r_nonce + 1)
+    new_r_balance = receiver_balance_int + amount
+    new_r_nonce = int(receiver_nonce) + 1
+    new_r_comm = get_commitment(token_id, new_r_balance, receiver_salt, new_r_nonce)
 
-    r_cost = int(r_state.get("cost_basis", "0"))
-    if usd_cost > 0:
-        r_cost += usd_cost
+    mid_leaves[receiver_account_id] = new_r_comm
 
-    new_s_state = {
-        "balance": str(sender_balance_int - amount),
-        "salt": s_salt,
-        "nonce": s_nonce + 1,
-        "cost_basis": s_state.get("cost_basis", "0")
-    }
+    bc_s_state_bytes = json.dumps({"balance": str(new_s_balance), "salt": sender_salt, "nonce": new_s_nonce}).encode("utf-8")
+    bc_r_state_bytes = json.dumps({"balance": str(new_r_balance), "salt": receiver_salt, "nonce": new_r_nonce}).encode("utf-8")
 
-    new_r_state = {
-        "balance": str(receiver_balance_int + amount),
-        "salt": r_salt,
-        "nonce": r_nonce + 1,
-        "cost_basis": str(r_cost)
-    }
+    # Clean public keys before EC encryption
+    s_pub_clean = sender_public_key.replace("0x", "")
+    r_pub_clean = receiver_public_key.replace("0x", "")
 
-    bc_s_state_bytes = json.dumps({"balance": new_s_state["balance"], "salt": new_s_state["salt"], "nonce": new_s_state["nonce"]}).encode("utf-8")
-    bc_r_state_bytes = json.dumps({"balance": new_r_state["balance"], "salt": new_r_state["salt"], "nonce": new_r_state["nonce"]}).encode("utf-8")
-
-    enc_sender = ecies.encrypt(sender_public_key, bc_s_state_bytes)
-    enc_receiver = ecies.encrypt(receiver_public_key, bc_r_state_bytes)
+    enc_sender = ecies.encrypt(s_pub_clean, bc_s_state_bytes)
+    enc_receiver = ecies.encrypt(r_pub_clean, bc_r_state_bytes)
 
     tx_hash = generate_zk_proof(trade_input, "transfer", enc_sender, enc_receiver)
 
-    db_enc_sender = cipher.encrypt(json.dumps(new_s_state).encode('utf-8')).decode('utf-8')
-    db_enc_receiver = cipher.encrypt(json.dumps(new_r_state).encode('utf-8')).decode('utf-8')
+    new_s_enc_state = encrypt_state_asymmetric(new_s_balance, sender_salt, new_s_nonce, sender_public_key, sender_cost)
+    new_r_enc_state = encrypt_state_asymmetric(new_r_balance, receiver_salt, new_r_nonce, receiver_public_key, receiver_cost)
 
     db.accounts.update_one(
-        {"_id": s_acc["_id"]},
-        {"$set": {"encrypted_state": db_enc_sender, "commitment": mid_leaves[sender_account_id]},
-         "$unset": {"balance": "", "salt": "", "nonce": "", "cost_basis": ""}}
+        {"account_id": sender_account_id},
+        {"$set": {
+            "commitment": new_s_comm,
+            "encrypted_state": new_s_enc_state
+        }}
     )
+
     db.accounts.update_one(
-        {"_id": r_acc["_id"]},
-        {"$set": {"encrypted_state": db_enc_receiver, "commitment": mid_leaves[receiver_account_id]},
-         "$unset": {"balance": "", "salt": "", "nonce": "", "cost_basis": ""}}
+        {"account_id": receiver_account_id},
+        {"$set": {
+            "commitment": new_r_comm,
+            "encrypted_state": new_r_enc_state
+        }}
     )
+
+    db.transactions.insert_one({
+        "tx_hash": tx_hash,
+        "token_id": token_id,
+        "sender_account_id": sender_account_id,
+        "receiver_account_id": receiver_account_id,
+        "amount_transferred": str(amount),
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "type": "transfer"
+    })
 
     final_root = build_tree_and_root(mid_leaves)
     db.merkle_tree.update_one({}, {"$set": {"root": final_root}})
@@ -233,26 +262,56 @@ def register_user(request):
         user_public_key = data.get("public_key")
 
         if not user_public_key:
-             return JsonResponse({"error": "Public key required for Data Availability"}, status=400)
+             return JsonResponse({"error": "Public key required"}, status=400)
 
+        # 1. Găsim următorul ID disponibil
         last_user = db.accounts.find_one({"user_id": {"$gt": 0}}, sort=[("user_id", -1)])
         new_user_id = last_user["user_id"] + 1 if last_user else 1
 
+        # 2. Alocăm sloturile (31 de conturi pentru noul user)
         empty_accounts = list(db.accounts.find({"user_id": -1}).sort("account_id", 1).limit(31))
-
         if len(empty_accounts) < 31:
             return JsonResponse({"status": "error", "message": "Merkle Tree is full!"}, status=400)
 
-        for acc in empty_accounts:
-            db.accounts.update_one({"_id": acc["_id"]}, {"$set": {"user_id": new_user_id, "public_key": user_public_key}})
+        # Pregătim un state gol criptat pentru noile monede ale userului
+        empty_user_state_hex = encrypt_state_asymmetric("0", "0", 0, user_public_key, "0")
 
+        for acc in empty_accounts:
+            db.accounts.update_one(
+                {"_id": acc["_id"]},
+                {"$set": {
+                    "user_id": new_user_id,
+                    "public_key": user_public_key,
+                    "encrypted_state": empty_user_state_hex
+                }}
+            )
+
+        # 3. Pregătim bonusul de 500 USD
         user_usd_acc = db.accounts.find_one({"user_id": new_user_id, "token_id": 0})
         pool_usd_acc = db.accounts.find_one({"user_id": 0, "token_id": 0})
 
-        pool_public_key = db.accounts.find_one({"user_id": 0}).get("public_key")
+        # Decriptăm starea pool-ului pentru a avea nonce-ul și balanța corectă
+        pool_state = decrypt_pool_state(pool_usd_acc.get("encrypted_state", ""))
 
-        bonus_18_decimals = 500 * (10**18)
-        tx_hash, new_root = execute_transfer(pool_usd_acc["account_id"], user_usd_acc["account_id"], 0, bonus_18_decimals, pool_public_key, user_public_key)
+        # Executăm transferul (Trebuie să bată EXACT cu cele 14 argumente din execute_transfer)
+        bonus_amount = 500 * (10**18)
+
+        tx_hash, new_root = execute_transfer(
+            sender_account_id=pool_usd_acc["account_id"],
+            receiver_account_id=user_usd_acc["account_id"],
+            token_id=0,
+            amount=bonus_amount,
+            sender_public_key=pool_public_key,
+            receiver_public_key=user_public_key,
+            sender_balance=pool_state.get("balance", "0"),
+            sender_salt=pool_state.get("salt", "0"),
+            sender_nonce=pool_state.get("nonce", 0),
+            sender_cost=pool_state.get("cost_basis", "0"),
+            receiver_balance="0",
+            receiver_salt="0",
+            receiver_nonce=0,
+            receiver_cost="0"
+        )
 
         return JsonResponse({
             "status": "success",
@@ -261,8 +320,8 @@ def register_user(request):
             "new_root": new_root
         })
     except Exception as e:
+        print(f"CRITICAL ERROR IN REGISTER: {traceback.format_exc()}") # Asta ne va arăta eroarea în Docker logs
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
 @csrf_exempt
 def execute_zk_trade(request):
     if request.method != "POST":
@@ -277,6 +336,16 @@ def execute_zk_trade(request):
             amount = int(data["amount"])
             token_id = int(data.get("token_id", 0))
 
+            s_bal = data.get("sender_current_balance", "0")
+            s_salt = data.get("sender_salt", "0")
+            s_nonce = int(data.get("sender_nonce", 0))
+            s_cost = data.get("sender_cost", "0")
+
+            r_bal = data.get("receiver_current_balance", "0")
+            r_salt = data.get("receiver_salt", "0")
+            r_nonce = int(data.get("receiver_nonce", 0))
+            r_cost = data.get("receiver_cost", "0")
+
             s_acc = db.accounts.find_one({"user_id": sender_id, "token_id": token_id})
             r_acc = db.accounts.find_one({"user_id": receiver_id, "token_id": token_id})
 
@@ -286,7 +355,12 @@ def execute_zk_trade(request):
             sender_pub_key = s_acc.get("public_key")
             receiver_pub_key = r_acc.get("public_key")
 
-            tx_hash, new_root = execute_transfer(s_acc["account_id"], r_acc["account_id"], token_id, amount, sender_pub_key, receiver_pub_key)
+            tx_hash, new_root = execute_transfer(
+                s_acc["account_id"], r_acc["account_id"], token_id, amount,
+                sender_pub_key, receiver_pub_key,
+                s_bal, s_salt, s_nonce, s_cost,
+                r_bal, r_salt, r_nonce, r_cost
+            )
 
             return JsonResponse({
                 "status": "success",
@@ -302,6 +376,19 @@ def execute_zk_trade(request):
             crypto_slug = data["crypto_slug"]
             crypto_token_id = int(data["crypto_token_id"])
             direction = data.get("direction", "usd_to_crypto")
+
+            u_usd_bal = data.get("user_usd_balance", "0")
+            u_usd_salt = data.get("user_usd_salt", "0")
+            u_usd_nonce = int(data.get("user_usd_nonce", 0))
+            u_usd_cost = data.get("user_usd_cost", "0")
+
+            u_cry_bal = data.get("user_crypto_balance", "0")
+            u_cry_salt = data.get("user_crypto_salt", "0")
+            u_cry_nonce = int(data.get("user_crypto_nonce", 0))
+            u_cry_cost = data.get("user_crypto_cost", "0")
+
+            p_usd_bal = str(1000000 * (10**18))
+            p_cry_bal = str(1000000 * (10**18))
 
             raw_price = r.get(f"price:{crypto_slug}")
             if not raw_price:
@@ -324,29 +411,54 @@ def execute_zk_trade(request):
                 return JsonResponse({"status": "error", "message": "Missing accounts in database."}, status=400)
 
             user_pub_key = user_usd.get("public_key")
-            pool_pub_key = pool_usd.get("public_key")
 
-            user_usd_state = get_decrypted_state(user_usd)
-            user_crypto_state = get_decrypted_state(user_crypto)
-            pool_usd_state = get_decrypted_state(pool_usd)
-            pool_crypto_state = get_decrypted_state(pool_crypto)
+            # --- DECRIPTĂM STĂRILE POOL-URILOR ---
+            p_usd_state = decrypt_pool_state(pool_usd.get("encrypted_state", ""))
+            p_usd_bal = p_usd_state.get("balance", "0")
+            p_usd_salt = p_usd_state.get("salt", "0")
+            p_usd_nonce = p_usd_state.get("nonce", 0)
+            p_usd_cost = p_usd_state.get("cost_basis", "0")
 
+            p_cry_state = decrypt_pool_state(pool_crypto.get("encrypted_state", ""))
+            p_cry_bal = p_cry_state.get("balance", "0")
+            p_cry_salt = p_cry_state.get("salt", "0")
+            p_cry_nonce = p_cry_state.get("nonce", 0)
+            p_cry_cost = p_cry_state.get("cost_basis", "0")
+
+            # Mai departe, în execute_transfer, înlocuiește variabilele statice cu cele noi (p_usd_salt in loc de "0", etc.)
             if direction == "usd_to_crypto":
-                if int(user_usd_state.get("balance", "0")) < usd_amount:
-                    return JsonResponse({"status": "error", "message": "Insufficient funds"}, status=400)
-                if int(pool_crypto_state.get("balance", "0")) < crypto_amount:
-                    return JsonResponse({"status": "error", "message": "Pool has insufficient crypto liquidity"}, status=400)
+                tx_usd, root_usd = execute_transfer(
+                    user_usd["account_id"], pool_usd["account_id"], 0, usd_amount,
+                    user_pub_key, pool_public_key,
+                    u_usd_bal, u_usd_salt, u_usd_nonce, u_usd_cost,
+                    p_usd_bal, p_usd_salt, p_usd_nonce, p_usd_cost  # <-- Datele Reale Pool USD
+                )
 
-                tx_usd, root_usd = execute_transfer(user_usd["account_id"], pool_usd["account_id"], 0, usd_amount, user_pub_key, pool_pub_key)
-                tx_crypto, final_root = execute_transfer(pool_crypto["account_id"], user_crypto["account_id"], crypto_token_id, crypto_amount, pool_pub_key, user_pub_key, usd_cost=usd_amount)
+                new_cost = Decimal(u_cry_cost) + Decimal(usd_amount)
+
+                # Aici pool_crypto e SENDER, user_crypto e RECEIVER
+                tx_crypto, final_root = execute_transfer(
+                    pool_crypto["account_id"], user_crypto["account_id"], crypto_token_id, crypto_amount,
+                    pool_public_key, user_pub_key,
+                    p_cry_bal, p_cry_salt, p_cry_nonce, p_cry_cost, # <-- Datele Reale Pool Crypto (Sender)
+                    u_cry_bal, u_cry_salt, u_cry_nonce, str(new_cost) # <-- Date User Crypto (Receiver)
+                )
             else:
-                if int(user_crypto_state.get("balance", "0")) < crypto_amount:
-                    return JsonResponse({"status": "error", "message": "Insufficient funds"}, status=400)
-                if int(pool_usd_state.get("balance", "0")) < usd_amount:
-                    return JsonResponse({"status": "error", "message": "Pool has insufficient USD liquidity"}, status=400)
+                # Crypto to USD
+                tx_crypto, root_crypto = execute_transfer(
+                    user_crypto["account_id"], pool_crypto["account_id"], crypto_token_id, crypto_amount,
+                    user_pub_key, pool_public_key,
+                    u_cry_bal, u_cry_salt, u_cry_nonce, u_cry_cost,
+                    p_cry_bal, p_cry_salt, p_cry_nonce, p_cry_cost
+                )
 
-                tx_crypto, root_crypto = execute_transfer(user_crypto["account_id"], pool_crypto["account_id"], crypto_token_id, crypto_amount, user_pub_key, pool_pub_key)
-                tx_usd, final_root = execute_transfer(pool_usd["account_id"], user_usd["account_id"], 0, usd_amount, pool_pub_key, user_pub_key)
+                # Aici scazi proportionat cost basis daca vrei, pentru simplitate la demo pastram u_usd_cost curent
+                tx_usd, final_root = execute_transfer(
+                    pool_usd["account_id"], user_usd["account_id"], 0, usd_amount,
+                    pool_public_key, user_pub_key,
+                    p_usd_bal, p_usd_salt, p_usd_nonce, p_usd_cost,
+                    u_usd_bal, u_usd_salt, u_usd_nonce, u_usd_cost
+                )
 
             return JsonResponse({
                 "status": "success",
@@ -355,8 +467,76 @@ def execute_zk_trade(request):
                 "tx_crypto": tx_crypto,
                 "new_root": final_root
             })
+
         return JsonResponse({"status": "error", "message": "Unknown action."}, status=400)
+
     except Exception as e:
         print(f"CRITICAL ERROR in trade: {e}")
         traceback.print_exc()
+        return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+@csrf_exempt
+def balance_view(request, user_id):
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=400)
+    try:
+        usd_account = db.accounts.find_one({
+            "user_id": int(user_id),
+            "token_id": 0
+        })
+
+        enc_state = usd_account.get("encrypted_state", "") if usd_account else ""
+
+        return JsonResponse({
+            "status": "success",
+            "user_id": user_id,
+            "encrypted_usd_state": enc_state
+        })
+    except Exception as e:
+        return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+@csrf_exempt
+def currencies_view(request, user_id):
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=400)
+    try:
+        db_url = os.environ.get("SUPABASE_DB_URL")
+        user_assets = list(db.accounts.find({
+            "user_id": int(user_id),
+            "token_id": {"$ne": 0}
+        }))
+
+        conn = psycopg2.connect(db_url)
+        cursor = conn.cursor()
+        cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE AND token_id != 0;")
+
+        db_tokens = {row[0]: {"slug": row[1], "ticker": row[2].upper(), "name": row[3]} for row in cursor.fetchall()}
+        conn.close()
+
+        assets_data = []
+        ui_colors = ["#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5"]
+
+        for acc in user_assets:
+            t_id = acc.get("token_id")
+            token_info = db_tokens.get(t_id)
+
+            if token_info:
+                slug = token_info["slug"]
+                redis_data = r.get(f"price:{slug}")
+                current_price = float(json.loads(redis_data).get("current_price", 0)) if redis_data else 0.0
+
+                assets_data.append({
+                    "token_id": t_id,
+                    "name": token_info["name"],
+                    "ticker": token_info["ticker"],
+                    "color": ui_colors[t_id % len(ui_colors)],
+                    "current_price": current_price,
+                    "encrypted_state": acc.get("encrypted_state", "")
+                })
+
+        return JsonResponse({
+            "status": "success",
+            "assets": assets_data
+        })
+    except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)

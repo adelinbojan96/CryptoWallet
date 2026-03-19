@@ -31,17 +31,19 @@ contract ZkPrivacyExchange {
         uint[2][2] calldata _pB,
         uint[2] calldata _pC,
         uint[7] calldata pubSignals,
-        uint256 senderId,
-        uint256 receiverId,
-        uint256 newSenderCommitment,
-        uint256 newReceiverCommitment,
         bytes calldata encryptedSenderData,
         bytes calldata encryptedReceiverData
     ) external {
         require(verifier.verifyProof(_pA, _pB, _pC, pubSignals));
+        require(pubSignals[5] == stateRoot);
 
-        stateRoot = pubSignals[0];
+        uint256 newRoot = pubSignals[0];
+        uint256 senderId = pubSignals[1];
+        uint256 receiverId = pubSignals[2];
+        uint256 newSenderCommitment = pubSignals[3];
+        uint256 newReceiverCommitment = pubSignals[4];
 
+        stateRoot = newRoot;
         userCommitments[senderId] = newSenderCommitment;
         userCommitments[receiverId] = newReceiverCommitment;
 

@@ -4,10 +4,9 @@ import subprocess
 from pymongo import MongoClient
 from web3 import Web3
 from dotenv import load_dotenv
-import ecies
-from coincurve import PrivateKey as CCPrivateKey
 import psycopg2
-from cryptography.fernet import Fernet
+from coincurve import PrivateKey as CCPrivateKey
+import ecies
 
 load_dotenv()
 
@@ -20,22 +19,27 @@ private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
 
+# Am șters Master Key / Fernet
+
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
 pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
 
-master_key = os.environ.get("MASTER_ENCRYPTION_KEY")
-if not master_key:
-    master_key = Fernet.generate_key().decode()
-    print(f"\n[!!! ATENTIE !!!] S-a generat o cheie Master noua.")
-    print(f"COPIAZA ASTA IN .env: MASTER_ENCRYPTION_KEY={master_key}\n")
-
-cipher = Fernet(master_key.encode())
+def encrypt_state_asymmetric(balance, salt, nonce, user_public_key, cost_basis="0"):
+    state = {
+        "balance": str(balance),
+        "salt": str(salt),
+        "nonce": int(nonce),
+        "cost_basis": str(cost_basis)
+    }
+    state_json = json.dumps(state).encode('utf-8')
+    clean_pub_key = user_public_key.replace("0x", "")
+    encrypted_bytes = ecies.encrypt(clean_pub_key, state_json)
+    return encrypted_bytes.hex()
 
 with open("ZkPrivacyExchange_abi.json", "r") as f:
     exchange_abi = json.load(f)
 
 exchange_contract = w3.eth.contract(address=contract_address, abi=exchange_abi)
-
 hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 
 def get_commitment(t_id, bal, salt, nonce):
@@ -47,6 +51,7 @@ def hash_nodes(l, r):
     hash_proc.stdin.write(f"hash {l} {r}\n")
     hash_proc.stdin.flush()
     return hash_proc.stdout.readline().strip()
+
 
 print("Se reseteaza baza de date PostgreSQL...")
 try:
@@ -61,6 +66,7 @@ except Exception as e:
 
 db.accounts.delete_many({})
 db.merkle_tree.delete_many({})
+db.transactions.delete_many({})
 
 leaves = []
 pool_balance = str(1000000 * (10**18))
@@ -69,18 +75,9 @@ for i in range(256):
     if i < 31:
         t_id = i
         bal = pool_balance
-
-        state_dict = {
-            "balance": bal,
-            "salt": "0",
-            "nonce": 0,
-            "cost_basis": "0"
-        }
-
-        state_bytes = json.dumps(state_dict).encode("utf-8")
-        enc_state = cipher.encrypt(state_bytes).decode('utf-8')
-
         comm = get_commitment(t_id, bal, "0", 0)
+        # Folosim ecies pentru criptarea conturilor de tip Pool (cu pool_public_key)
+        enc_state = encrypt_state_asymmetric(bal, "0", 0, pool_public_key, "0")
 
         acc = {
             "account_id": i,
@@ -92,13 +89,15 @@ for i in range(256):
         }
     else:
         comm = get_commitment(i % 31, "0", "0", 0)
+        # Cele goale primesc cheia pool-ului temporar pana la register
+        enc_state = encrypt_state_asymmetric("0", "0", 0, pool_public_key, "0")
         acc = {
             "account_id": i,
             "user_id": -1,
             "token_id": i % 31,
-            "public_key": "",
+            "public_key": pool_public_key,
             "commitment": comm,
-            "encrypted_state": ""
+            "encrypted_state": enc_state
         }
 
     db.accounts.insert_one(acc)

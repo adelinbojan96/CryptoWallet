@@ -51,7 +51,6 @@ def decrypt_val(val):
 def hash_val(val):
     return hashlib.sha256(val.lower().encode()).hexdigest() if val else ""
 
-# HELPER: Decripteaza state-ul din Mongo
 def get_decrypted_state(account_doc):
     if account_doc and "encrypted_state" in account_doc and account_doc["encrypted_state"]:
         if db_cipher:
@@ -438,134 +437,18 @@ class UpdateUserView(APIView):
 
 class BalanceView(APIView):
     permission_classes = [AllowAny]
-
     def get(self, request, user_id):
         try:
-            mongo_uri = os.environ.get("MONGO_URI")
-            client = MongoClient(mongo_uri)
-            db = client["CryptoWalletDB"]
-
-            usd_account = db.accounts.find_one({
-                "user_id": int(user_id),
-                "token_id": 0
-            })
-
-            # Extragem si decriptam starea pentru a lua USD balance
-            state = get_decrypted_state(usd_account)
-            balance = state.get("balance", "0") if usd_account else "0"
-
-            return Response({
-                "status": "success",
-                "user_id": user_id,
-                "usd_balance": balance
-            }, status=200)
-
+            response = requests.get(f"{ZK_SERVICE_URL}/internal/balance/{user_id}/")
+            return Response(response.json(), status=response.status_code)
         except Exception as e:
-            return Response({
-                "status": "error",
-                "message": str(e)
-            }, status=500)
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class CurrenciesView(APIView):
     permission_classes = [AllowAny]
-
     def get(self, request, user_id):
         try:
-            mongo_uri = os.environ.get("MONGO_URI")
-            db_url = os.environ.get("DATABASE_URL")
-            redis_host = os.environ.get("REDIS_HOST", "localhost")
-
-            client = MongoClient(mongo_uri)
-            db = client["CryptoWalletDB"]
-
-            user_assets = list(db.accounts.find({
-                "user_id": int(user_id),
-                "token_id": {"$ne": 0}
-            }))
-
-            conn = psycopg2.connect(db_url)
-            cursor = conn.cursor()
-            cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE AND token_id != 0;")
-
-            db_tokens = {}
-            for row in cursor.fetchall():
-                t_id, slug, ticker, name = row
-                db_tokens[t_id] = {
-                    "slug": slug,
-                    "ticker": ticker.upper(),
-                    "name": name
-                }
-            conn.close()
-
-            r = redis.Redis(host=redis_host, port=6379, db=0, decode_responses=True)
-
-            total_crypto_usd = 0.0
-            total_cost_usd = 0.0
-            assets_data = []
-
-            ui_colors = ["#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5", "#FF5733", "#00C2FF", "#FF33A6", "#33FFB5", "#F0E68C"]
-
-            for acc in user_assets:
-                state = get_decrypted_state(acc)
-                bal_str = state.get("balance", "0")
-                cost_basis_str = state.get("cost_basis", "0")
-
-                bal_float = float(bal_str) / (10**18)
-                cost_basis_float = float(cost_basis_str) / (10**18)
-
-                if bal_float > 0:
-                    t_id = acc.get("token_id")
-                    token_info = db_tokens.get(t_id)
-
-                    if token_info:
-                        slug = token_info["slug"]
-                        redis_data = r.get(f"price:{slug}")
-
-                        current_price = 0.0
-                        if redis_data:
-                            parsed_data = json.loads(redis_data)
-                            current_price = float(parsed_data.get("current_price", 0.0))
-
-                        fiat_value = bal_float * current_price
-                        total_crypto_usd += fiat_value
-                        total_cost_usd += cost_basis_float
-
-                        color = ui_colors[t_id % len(ui_colors)]
-
-                        asset_profit_usd = fiat_value - cost_basis_float
-                        asset_profit_percentage = ((fiat_value / cost_basis_float) - 1) * 100 if cost_basis_float > 0 else 0.0
-
-                        assets_data.append({
-                            "token_id": t_id,
-                            "name": token_info["name"],
-                            "ticker": token_info["ticker"],
-                            "color": color,
-                            "balance_crypto": bal_float,
-                            "fiat_value": fiat_value,
-                            "current_price": current_price,
-                            "cost_basis": cost_basis_float,
-                            "profit_usd": asset_profit_usd,
-                            "profit_percentage": asset_profit_percentage
-                        })
-
-            for asset in assets_data:
-                if total_crypto_usd > 0:
-                    asset["percentage"] = (asset["fiat_value"] / total_crypto_usd) * 100
-                else:
-                    asset["percentage"] = 0.0
-
-            assets_data = sorted(assets_data, key=lambda x: x["percentage"], reverse=True)
-
-            profit_usd = total_crypto_usd - total_cost_usd
-            profit_percentage = ((total_crypto_usd / total_cost_usd) - 1) * 100 if total_cost_usd > 0 else 0.0
-
-            return Response({
-                "status": "success",
-                "total_crypto_usd": total_crypto_usd,
-                "profit_usd": profit_usd,
-                "profit_percentage": profit_percentage,
-                "assets": assets_data
-            }, status=200)
-
+            response = requests.get(f"{ZK_SERVICE_URL}/internal/currencies/{user_id}/")
+            return Response(response.json(), status=response.status_code)
         except Exception as e:
-            return Response({"status": "error", "message": str(e)}, status=500)
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)

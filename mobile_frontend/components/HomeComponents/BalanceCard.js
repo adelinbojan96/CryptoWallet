@@ -5,6 +5,8 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Eye, EyeOff, Clock } from 'lucide-react-native';
 import { AuthContext } from '../AccountDetails';
 import { ethers } from 'ethers';
+import { WalletService } from '../WalletService';
+import { WalletCache } from '../WalletCache';
 
 export function BalanceCard({ username, wallet_address }) {
     const { user } = useContext(AuthContext);
@@ -15,13 +17,10 @@ export function BalanceCard({ username, wallet_address }) {
     const flipAnimation = useRef(new Animated.Value(0)).current;
 
     const displayName = username || 'Unknown User';
-
     const TENDERLY_RPC_URL = "https://virtual.mainnet.eu.rpc.tenderly.co/97361afb-b5f7-463c-9041-6eada2d7e256";
     const EXCHANGE_ADDRESS="0x15F2Cb0c26A974c4717E1372684c0580eE875aDB";
 
-    const ABI = [
-        "function userCommitments(uint256) view returns (uint256)"
-    ];
+    const ABI = ["function userCommitments(uint256) view returns (uint256)"];
 
     const frontInterpolate = flipAnimation.interpolate({
         inputRange: [0, 180],
@@ -38,49 +37,46 @@ export function BalanceCard({ username, wallet_address }) {
 
     const fetchBlockchainBalance = async () => {
         setIsLoading(true);
-
-        const timeout = setTimeout(() => {
-            if (isLoading) {
-                setIsLoading(false);
-                Alert.alert("Timeout", "Conexiunea cu blockchain-ul a durat prea mult.");
-            }
-        }, 5000);
+        let fetchTimeout = null;
 
         try {
-            const Provider = ethers.providers ? ethers.providers.JsonRpcProvider : ethers.JsonRpcProvider;
-            const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-
-            const provider = new Provider(TENDERLY_RPC_URL);
-            const contract = new ethers.Contract(EXCHANGE_ADDRESS, ABI, provider);
+            fetchTimeout = setTimeout(() => {
+                if (isLoading) {
+                    setIsLoading(false);
+                    Alert.alert("Timeout", "Conexiunea cu serverul a durat prea mult.");
+                }
+            }, 10000);
 
             const userId = user?.id || 1;
-            const accountId = (userId - 1) * 31 + 1;
+            const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
+            const response = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${userId}/`);
 
-            const commitment = await contract.userCommitments(accountId);
-            const commitmentString = commitment.toString();
+            if (response.ok) {
+                const data = await response.json();
 
-            if (commitmentString === "0") {
-                setBalance("0.00");
-            } else {
-                const response = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${userId}/`);
+                if (data.encrypted_usd_state) {
+                    const decryptedState = await WalletCache.getOrDecrypt(
+                        `usd_balance_${userId}`,
+                        data.encrypted_usd_state,
+                        WalletService.decryptL1Data
+                    );
 
-                if (response.ok) {
-                    const data = await response.json();
-                    const stringBalance = String(data.usd_balance);
+                    const stringBalance = String(decryptedState.balance || "0");
                     const formattedBalance = formatUnits(stringBalance, 18);
 
                     setBalance(parseFloat(formattedBalance).toFixed(2));
+                } else {
+                    setBalance("0.00");
                 }
             }
         } catch (error) {
-            console.error(error);
-            Alert.alert("Error", "Nu am putut contacta blockchain-ul.");
+            console.error("BalanceCard Error:", error);
+            setBalance("0.00");
         } finally {
-            clearTimeout(timeout);
+            if (fetchTimeout) clearTimeout(fetchTimeout);
             setIsLoading(false);
         }
     };
-
     useEffect(() => {
         let interval;
         if (showDetails) {
@@ -138,7 +134,6 @@ export function BalanceCard({ username, wallet_address }) {
     return (
         <View style={styles.container}>
             <View style={styles.cardWrapper}>
-
                 <Animated.View style={[styles.cardFace, styles.frontCard, frontAnimatedStyle]}>
                     <TouchableWithoutFeedback onPress={handleAuth}>
                         <View style={styles.frontContent}>
