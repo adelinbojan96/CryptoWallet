@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, ActivityIndicator, Modal, Image, FlatList, Pressable, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
     ArrowLeft,
@@ -8,12 +8,17 @@ import {
     Mail,
     User,
     LogOut,
-    Wallet, AlertTriangle
+    Wallet,
+    AlertTriangle,
+    Key,
+    Eye,
+    EyeOff
 } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../components/AccountDetails';
 import * as SecureStore from "expo-secure-store";
+import { WalletService } from '../components/WalletService';
 
 const AVATAR_OPTIONS = [
     { id: 'avatar1', source: require('../assets/profile_icons/lion.png') },
@@ -28,6 +33,10 @@ export default function ProfileScreen() {
     const [loading, setLoading] = useState(true);
     const [isModalVisible, setModalVisible] = useState(false);
     const [selectedAvatar, setSelectedAvatar] = useState(null);
+
+    const [privateKey, setPrivateKey] = useState('');
+    const [showPrivateKey, setShowPrivateKey] = useState(false);
+    const [keyTimer, setKeyTimer] = useState(0);
 
     const [userData, setUserData] = useState({
         name: '@loading...',
@@ -46,7 +55,6 @@ export default function ProfileScreen() {
 
             try {
                 const token = await SecureStore.getItemAsync('jwt_token');
-
                 if (!token) {
                     setLoading(false);
                     return;
@@ -62,26 +70,28 @@ export default function ProfileScreen() {
 
                 if (response.ok) {
                     const data = await response.json();
+                    let displayEmail = data.email || 'Email Encrypted';
+
+                    if (displayEmail.length > 50) {
+                        try {
+                            const decrypted = await WalletService.decryptL1Data(displayEmail);
+                            displayEmail = decrypted.email || decrypted;
+                        } catch (decError) {
+                            console.log("Decryption failed", decError);
+                        }
+                    }
+
                     setUserData({
                         name: data.username,
-                        email: data.email || 'Email Encrypted',
+                        email: displayEmail,
                         memberSince: data.memberSince || 'March 2026',
                         isVerified: data.isVerified !== undefined ? data.isVerified : true,
                         walletAddress: data.wallet_address || ''
                     });
+
                     if (data.avatar_id) {
                         const savedAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
                         if (savedAvatar) setSelectedAvatar(savedAvatar);
-                    }
-                } else {
-                    if(response.status === 401) {
-                        setUserData({
-                            name: `@${user.username.replace('@', '').trim()}`,
-                            email: 'Session expired, Needs LogOut',
-                            memberSince: 'N/A',
-                            isVerified: false,
-                            walletAddress: user.wallet_address || ''
-                        });
                     }
                 }
             } catch (error) {
@@ -94,37 +104,48 @@ export default function ProfileScreen() {
         fetchExtraData();
     }, [user]);
 
-    const handleLogout = async () => {
-        try {
-            await AsyncStorage.clear();
-            navigation.reset({
-                index: 0,
-                routes: [{ name: 'Login' }],
-            });
-        } catch (e) {
+    useEffect(() => {
+        let interval;
+        if (showPrivateKey && keyTimer > 0) {
+            interval = setInterval(() => {
+                setKeyTimer((prev) => prev - 1);
+            }, 1000);
+        } else if (showPrivateKey && keyTimer === 0) {
+            setShowPrivateKey(false);
+            setPrivateKey('');
         }
-    };
+        return () => clearInterval(interval);
+    }, [showPrivateKey, keyTimer]);
 
-    const handleDeleteAccount = () => {
+    const handleRevealPrivateKey = () => {
+        if (showPrivateKey) {
+            // Allow manual hiding before timer runs out
+            setShowPrivateKey(false);
+            setPrivateKey('');
+            setKeyTimer(0);
+            return;
+        }
+
         Alert.alert(
-            "Delete Account",
-            "Are you sure you want to permanently delete your account? This action cannot be undone.",
+            "Security Warning",
+            "We are not responsible for losing your private key. If you give your key to another person, they can steal your account and money. Be cautious!",
             [
+                { text: "Cancel", style: "cancel" },
                 {
-                    text: "Cancel",
-                    style: "cancel"
-                },
-                {
-                    text: "Delete",
+                    text: "I Understand",
                     style: "destructive",
                     onPress: async () => {
                         try {
-                            await AsyncStorage.clear();
-                            navigation.reset({
-                                index: 0,
-                                routes: [{ name: 'Login' }],
-                            });
-                        } catch (e) {
+                            const key = await SecureStore.getItemAsync('user_private_key');
+                            if (key) {
+                                setPrivateKey(key);
+                                setShowPrivateKey(true);
+                                setKeyTimer(30); // Set countdown to 30 seconds
+                            } else {
+                                Alert.alert("Error", "Private key not found on this device.");
+                            }
+                        } catch (error) {
+                            Alert.alert("Error", "Failed to retrieve private key.");
                         }
                     }
                 }
@@ -132,6 +153,37 @@ export default function ProfileScreen() {
         );
     };
 
+    const handleSendEmail = async () => {
+        const destination = "cryptowallet3125@gmail.com";
+        const subject = "Support Request - ZK Wallet";
+
+        const senderEmail = userData.email.length < 50 && userData.email !== 'Email Encrypted'
+            ? userData.email
+            : userData.name;
+
+        const body = `Hello Support Team,\n\nI am contacting you regarding my account.\n\nAccount Details:\n- Name: ${userData.name}\n- Registered Email: ${senderEmail}\n- Wallet Address: ${userData.walletAddress}\n\n[Please type your message below this line]\n----------------------------------------\n\n`;
+        const query = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+        const url = `mailto:${destination}?${query}`;
+
+        try {
+            const supported = await Linking.canOpenURL(url);
+            if (supported) {
+                await Linking.openURL(url);
+            } else {
+                Alert.alert("Error", "No email app found on this device. Please send an email manually to cryptowallet3125@gmail.com");
+            }
+        } catch (error) {
+            Alert.alert("Error", "Could not open the email client.");
+            console.error("Mailto Error:", error);
+        }
+    };
+
+    const handleLogout = async () => {
+        try {
+            await AsyncStorage.clear();
+            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+        } catch (e) {}
+    };
     const updateAvatarOnServer = async (avatarId) => {
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
@@ -159,16 +211,25 @@ export default function ProfileScreen() {
     const handleRemoveAvatar = () => {
         setSelectedAvatar(null);
         setModalVisible(false);
-        updateAvatarOnServer("");
     };
 
-    if (loading) {
-        return (
-            <SafeAreaView style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}>
-                <ActivityIndicator size="large" color="#C8E62E" />
-            </SafeAreaView>
+    const handleDeleteAccount = () => {
+        Alert.alert(
+            "Delete Account",
+            "Are you sure you want to permanently delete your account?",
+            [
+                { text: "Cancel", style: "cancel" },
+                {
+                    text: "Delete",
+                    style: "destructive",
+                    onPress: async () => {
+                        await AsyncStorage.clear();
+                        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+                    }
+                }
+            ]
         );
-    }
+    };
 
     return (
         <SafeAreaView style={styles.container}>
@@ -184,10 +245,7 @@ export default function ProfileScreen() {
                     <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.avatarWrapper}>
                         <View style={styles.avatarContainer}>
                             {selectedAvatar ? (
-                                <Image
-                                    source={selectedAvatar.source}
-                                    style={{ width: 104, height: 104, borderRadius: 52 }}
-                                />
+                                <Image source={selectedAvatar.source} style={{ width: 104, height: 104, borderRadius: 52 }} />
                             ) : (
                                 <User color="#C8E62E" size={48} />
                             )}
@@ -198,7 +256,6 @@ export default function ProfileScreen() {
                             </View>
                         )}
                     </TouchableOpacity>
-
                     <Text style={styles.name}>{userData.name}</Text>
 
                     <View style={styles.memberBadge}>
@@ -211,11 +268,13 @@ export default function ProfileScreen() {
 
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Security</Text>
+
+                    {/* Password Item */}
                     <View style={styles.securityItem}>
                         <View style={styles.securityRow}>
                             <Shield color="#94A3B8" size={20} />
                             <View style={styles.securityTextContainer}>
-                                <Text style={styles.securityItemTitle}>Password </Text>
+                                <Text style={styles.securityItemTitle}>Password</Text>
                                 <View style={styles.securityLevelContainer}>
                                     <Text style={styles.securityItemSub}>Security level</Text>
                                     <View style={styles.securityBars}>
@@ -228,25 +287,39 @@ export default function ProfileScreen() {
                         </View>
                     </View>
 
-                    <View style={styles.securityItem}>
-                        <View style={styles.securityRow}>
-                            <Shield color="#94A3B8" size={20} />
-                            <View style={styles.securityTextContainer}>
-                                <Text style={styles.securityItemTitle}>Private Key</Text>
-                                <Text style={styles.securityItemSub}>Stored securely on device</Text>
+                    <View style={[styles.securityItem, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <View style={styles.securityRow}>
+                                <Key color="#94A3B8" size={20} />
+                                <View style={styles.securityTextContainer}>
+                                    <Text style={styles.securityItemTitle}>Private Key</Text>
+                                    <Text style={styles.securityItemSub}>
+                                        {showPrivateKey ? `Hiding in ${keyTimer}s` : 'Stored securely on device'}
+                                    </Text>
+                                </View>
                             </View>
+                            <TouchableOpacity onPress={handleRevealPrivateKey} style={{ padding: 4 }}>
+                                {showPrivateKey ? <Eye color="#C8E62E" size={20} /> : <EyeOff color="#94A3B8" size={20} />}
+                            </TouchableOpacity>
                         </View>
-                        <Text style={styles.dots}>••••••••••••</Text>
+
+                        {showPrivateKey ? (
+                            <View style={styles.revealedKeyContainer}>
+                                <Text style={styles.revealedKeyText}>{privateKey}</Text>
+                            </View>
+                        ) : (
+                            <Text style={[styles.dots, { alignSelf: 'flex-end', marginTop: -20 }]}>•••••••••     </Text>
+                        )}
                     </View>
                 </View>
 
-                <TouchableOpacity style={styles.actionButton}>
-                    <Wallet color="#94A3B8" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('WalletSettings')}>
+                    <Wallet color="#94A3B8" size={20} />
                     <Text style={styles.actionButtonText}>Wallet Settings</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.actionButton}>
-                    <Mail color="#94A3B8" size={20} style={{ transform: [{ rotate: '180deg' }] }} />
+                <TouchableOpacity style={styles.actionButton} onPress={handleSendEmail}>
+                    <Mail color="#94A3B8" size={20} />
                     <Text style={styles.actionButtonText}>Send a message to us via e-mail</Text>
                 </TouchableOpacity>
 
@@ -255,7 +328,6 @@ export default function ProfileScreen() {
                         <LogOut color="#EF4444" size={20} />
                         <Text style={styles.logoutButtonText}>Logout From Session</Text>
                     </TouchableOpacity>
-
                     <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
                         <AlertTriangle color="#FF0000" size={20} />
                         <Text style={styles.deleteButtonText}>Permanently Delete Account</Text>
@@ -263,20 +335,15 @@ export default function ProfileScreen() {
                 </View>
             </ScrollView>
 
-            <Modal
-                visible={isModalVisible}
-                transparent={true}
-                animationType="fade"
-                onRequestClose={() => setModalVisible(false)}
-            >
+            <Modal visible={isModalVisible} transparent animationType="fade">
                 <Pressable style={styles.modalOverlay} onPress={() => setModalVisible(false)}>
-                    <Pressable style={styles.modalContent} onPress={(e) => e.stopPropagation()}>
+                    <View style={styles.modalContent}>
                         <Text style={styles.modalTitle}>Choose Avatar</Text>
                         <FlatList
                             data={AVATAR_OPTIONS}
                             horizontal
                             showsHorizontalScrollIndicator={false}
-                            keyExtractor={(_, index) => index.toString()}
+                            keyExtractor={(item) => item.id}
                             renderItem={({ item }) => (
                                 <TouchableOpacity onPress={() => handleSelectAvatar(item)}>
                                     <Image source={item.source} style={styles.avatarOption} />
@@ -284,14 +351,11 @@ export default function ProfileScreen() {
                             )}
                         />
                         {selectedAvatar && (
-                            <TouchableOpacity
-                                style={styles.removeAvatarButton}
-                                onPress={() => {handleRemoveAvatar()}}
-                            >
+                            <TouchableOpacity style={styles.removeAvatarButton} onPress={handleRemoveAvatar}>
                                 <Text style={styles.removeAvatarText}>Remove Avatar</Text>
                             </TouchableOpacity>
                         )}
-                    </Pressable>
+                    </View>
                 </Pressable>
             </Modal>
         </SafeAreaView>
@@ -505,6 +569,22 @@ const styles = StyleSheet.create({
         color: '#64748B',
         fontSize: 15,
         letterSpacing: 2,
+    },
+    // New Styles for Private Key Reveal
+    revealedKeyContainer: {
+        marginTop: 16,
+        padding: 12,
+        backgroundColor: 'rgba(0, 0, 0, 0.2)',
+        borderRadius: 8,
+        borderWidth: 1,
+        borderColor: 'rgba(239, 68, 68, 0.3)',
+    },
+    revealedKeyText: {
+        color: '#EF4444',
+        fontFamily: 'monospace',
+        fontSize: 12,
+        letterSpacing: 1,
+        textAlign: 'center'
     },
     actionButton: {
         flexDirection: 'row',

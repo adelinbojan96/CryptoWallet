@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState, useContext } from 'react';
-import { Animated, ScrollView, View, ActivityIndicator, StyleSheet } from 'react-native';
+import { Animated, ScrollView, View, ActivityIndicator, StyleSheet, DeviceEventEmitter } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { ValueCard } from '../components/PortofolioComponents/ValueCard';
 import { QuickActions } from '../components/PortofolioComponents/QuickActions';
@@ -9,8 +9,8 @@ import { BottomNav } from '../components/BottomNav';
 import { AuthContext } from '../components/AccountDetails';
 import { WalletService } from '../components/WalletService';
 import { ethers } from 'ethers';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { WalletCache } from '../components/WalletCache';
+import { useScrollHandler } from "../assets/hooks/useHooksHandler";
 
 export default function PortfolioDashboard() {
     const { user } = useContext(AuthContext);
@@ -19,6 +19,7 @@ export default function PortfolioDashboard() {
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const isFocused = useIsFocused();
 
+    const { handleScroll } = useScrollHandler();
     const fetchPortfolio = async () => {
         if (!user || !user.id) {
             setLoading(false);
@@ -108,7 +109,11 @@ export default function PortfolioDashboard() {
                     <ActivityIndicator size="large" color="#C8E62E" />
                 </View>
             ) : (
-                <ScrollView contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}>
+                <ScrollView
+                    contentContainerStyle={{ flexGrow: 1, paddingBottom: 20 }}
+                    onScroll={handleScroll}
+                    scrollEventThrottle={16}
+                >
                     <Animated.View style={{ opacity: fadeAnim }}>
                         <ValueCard data={portfolioData} />
                         <QuickActions />

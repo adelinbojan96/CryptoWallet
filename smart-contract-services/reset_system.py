@@ -19,8 +19,6 @@ private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
 
-# Am șters Master Key / Fernet
-
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
 pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
 

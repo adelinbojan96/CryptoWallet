@@ -1,12 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet, Platform } from 'react-native';
 import { TrendingUp, TrendingDown } from 'lucide-react-native';
 import { useLivePrices } from '../useLivePrices';
-import {useNavigation} from "@react-navigation/native";
+import { useNavigation } from "@react-navigation/native";
 
 const categories = ['Price', '%Change', 'Volume'];
 
-export function ExploreSection({ listHeader }) {
+export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
     const navigation = useNavigation();
     const [activeTab, setActiveTab] = useState('Price');
     const livePricesMap = useLivePrices('ALL');
@@ -18,13 +18,10 @@ export function ExploreSection({ listHeader }) {
             switch (activeTab) {
                 case 'Price':
                     return (b.current_price || 0) - (a.current_price || 0);
-
                 case '%Change':
                     return (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0);
-
                 case 'Volume':
                     return (b.total_volume || 0) - (a.total_volume || 0);
-
                 default:
                     return 0;
             }
@@ -35,7 +32,7 @@ export function ExploreSection({ listHeader }) {
         const isPositive = coin.price_change_percentage_24h >= 0;
 
         return (
-            <TouchableOpacity onPress={() => navigation.navigate('CoinView', { coin: coin})}>
+            <TouchableOpacity onPress={() => navigation.navigate('CoinView', { coin: coin })}>
                 <View style={styles.coinItem}>
                     <View style={styles.coinLeft}>
                         <Image
@@ -116,6 +113,8 @@ export function ExploreSection({ listHeader }) {
                             </View>
                         </>
                     }
+                    onScroll={onScroll}
+                    scrollEventThrottle={scrollEventThrottle}
                 />
             )}
         </View>
@@ -136,7 +135,7 @@ const styles = StyleSheet.create({
         color: '#8A95A7',
     },
     listContent: {
-        paddingBottom: 100,
+        paddingBottom: 110,
     },
     coinItem: {
         flexDirection: 'row',

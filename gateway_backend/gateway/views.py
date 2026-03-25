@@ -51,6 +51,24 @@ def decrypt_val(val):
 def hash_val(val):
     return hashlib.sha256(val.lower().encode()).hexdigest() if val else ""
 
+class UserInfoProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        wallet_address = request.query_params.get('address')
+
+        if not wallet_address:
+            return Response({"error": "Address parameter is required"}, status=400)
+
+        try:
+            profile = UserProfile.objects.get(wallet_address__iexact=wallet_address)
+            return Response({
+                "username": profile.user.username,
+                "public_key": profile.public_key
+            }, status=200)
+        except UserProfile.DoesNotExist:
+            return Response({"error": "User not found for this address"}, status=404)
+
 def get_decrypted_state(account_doc):
     if account_doc and "encrypted_state" in account_doc and account_doc["encrypted_state"]:
         if db_cipher:
@@ -62,12 +80,57 @@ def get_decrypted_state(account_doc):
                 pass
     return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
 
+class ZkInitiateProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        payload = request.data.copy()
+        recipient_address = payload.get("recipient_address")
+
+        try:
+            profile = UserProfile.objects.get(wallet_address__iexact=recipient_address)
+            payload["receiver_id"] = profile.user.id
+            payload["receiver_public_key"] = profile.public_key
+            payload["sender_id"] = request.user.id
+            payload["sender_address"] = request.user.profile.wallet_address
+
+            response = requests.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload)
+            return Response(response.json(), status=response.status_code)
+        except UserProfile.DoesNotExist:
+            return Response({"error": "Recipient not found"}, status=404)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+class ZkAcceptProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        payload = request.data.copy()
+        try:
+            response = requests.post(f"{ZK_SERVICE_URL}/trade/accept/", json=payload)
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
 class ZkTradeProxyView(APIView):
     permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
         try:
-            response = requests.post(f"{ZK_SERVICE_URL}/trade/", json=request.data)
+            payload = request.data.copy()
+
+            if payload.get("action") == "transfer":
+                recipient_address = payload.get("recipient_address")
+                if not recipient_address:
+                    return Response({"error": "Recipient address is required"}, status=400)
+
+                try:
+                    profile = UserProfile.objects.get(wallet_address__iexact=recipient_address)
+                    payload["receiver_id"] = profile.user.id
+                except UserProfile.DoesNotExist:
+                    return Response({"error": "Recipient address not found in the system."}, status=404)
+
+            response = requests.post(f"{ZK_SERVICE_URL}/trade/", json=payload)
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
@@ -155,6 +218,7 @@ class GoogleAuthView(APIView):
         except UserProfile.DoesNotExist:
             if not temp_wallet:
                 return Response({"error": "Wallet address required for new registration"}, status=400)
+            temp_public_key = request.data.get('public_key', '')
 
             base_username = name.replace(" ", "").lower() or email.split('@')[0]
             random_suffix = ''.join(random.choices(string.digits, k=4))
@@ -168,26 +232,9 @@ class GoogleAuthView(APIView):
             profile.email = encrypted_email
             profile.email_hash = hashed_email
             profile.wallet_address = temp_wallet
+            profile.public_key = temp_public_key
             profile.is_email_verified = True
-            if hasattr(profile, 'username'):
-                profile.username = new_username
             profile.save()
-
-            try:
-                requests.post(f"{ZK_SERVICE_URL}/register/", json={})
-            except Exception as e:
-                pass
-
-            refresh = RefreshToken.for_user(user)
-
-            return Response({
-                "status": "created",
-                "message": "Account created via Google",
-                "username": user.username,
-                "wallet_address": temp_wallet,
-                "access": str(refresh.access_token),
-                "refresh": str(refresh)
-            }, status=201)
 
 class RegisterView(APIView):
     permission_classes = [AllowAny]
@@ -321,6 +368,7 @@ class VerifyEmailView(APIView):
                 email=encrypted_email,
                 email_hash=hashed_email,
                 wallet_address=user_data.get('wallet_address', ''),
+                public_key=user_data.get('public_key', ''),
                 is_email_verified=True
             )
 

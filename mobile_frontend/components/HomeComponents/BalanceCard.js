@@ -1,5 +1,8 @@
-import React, { useState, useEffect, useRef, useContext } from 'react';
-import { View, Text, TouchableOpacity, Alert, StyleSheet, Platform, Animated, TouchableWithoutFeedback, ActivityIndicator } from 'react-native';
+import React, {useState, useEffect, useRef, useContext, useCallback} from 'react';
+import {
+    View, Text, TouchableOpacity, Alert, StyleSheet, Platform, Animated, TouchableWithoutFeedback, ActivityIndicator,
+    DeviceEventEmitter
+} from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Eye, EyeOff, Clock } from 'lucide-react-native';
@@ -15,12 +18,8 @@ export function BalanceCard({ username, wallet_address }) {
     const [balance, setBalance] = useState("0.00");
     const [isLoading, setIsLoading] = useState(false);
     const flipAnimation = useRef(new Animated.Value(0)).current;
-
+    const shouldRefreshRef = useRef(false);
     const displayName = username || 'Unknown User';
-    const TENDERLY_RPC_URL = "https://virtual.mainnet.eu.rpc.tenderly.co/97361afb-b5f7-463c-9041-6eada2d7e256";
-    const EXCHANGE_ADDRESS="0x15F2Cb0c26A974c4717E1372684c0580eE875aDB";
-
-    const ABI = ["function userCommitments(uint256) view returns (uint256)"];
 
     const frontInterpolate = flipAnimation.interpolate({
         inputRange: [0, 180],
@@ -35,35 +34,32 @@ export function BalanceCard({ username, wallet_address }) {
     const frontAnimatedStyle = { transform: [{ rotateY: frontInterpolate }] };
     const backAnimatedStyle = { transform: [{ rotateY: backInterpolate }] };
 
-    const fetchBlockchainBalance = async () => {
+    const fetchBlockchainBalance = useCallback(async (forceRefresh = false) => {
+        if (!user?.id) return;
+
         setIsLoading(true);
-        let fetchTimeout = null;
-
         try {
-            fetchTimeout = setTimeout(() => {
-                if (isLoading) {
-                    setIsLoading(false);
-                    Alert.alert("Timeout", "Conexiunea cu serverul a durat prea mult.");
-                }
-            }, 10000);
+            const userId = user.id;
+            const cacheKey = `usd_balance_${userId}`;
 
-            const userId = user?.id || 1;
+            if (forceRefresh) {
+                await WalletCache.delete(cacheKey);
+            }
+
             const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
             const response = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${userId}/`);
 
             if (response.ok) {
                 const data = await response.json();
-
                 if (data.encrypted_usd_state) {
                     const decryptedState = await WalletCache.getOrDecrypt(
-                        `usd_balance_${userId}`,
+                        cacheKey,
                         data.encrypted_usd_state,
                         WalletService.decryptL1Data
                     );
 
                     const stringBalance = String(decryptedState.balance || "0");
                     const formattedBalance = formatUnits(stringBalance, 18);
-
                     setBalance(parseFloat(formattedBalance).toFixed(2));
                 } else {
                     setBalance("0.00");
@@ -71,12 +67,44 @@ export function BalanceCard({ username, wallet_address }) {
             }
         } catch (error) {
             console.error("BalanceCard Error:", error);
-            setBalance("0.00");
         } finally {
-            if (fetchTimeout) clearTimeout(fetchTimeout);
             setIsLoading(false);
         }
-    };
+    }, [user]);
+
+    useEffect(() => {
+        const subscription = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
+            if (showDetails) {
+                fetchBlockchainBalance(true);
+            } else {
+                shouldRefreshRef.current = true;
+            }
+        });
+
+        return () => subscription.remove();
+    }, [showDetails, fetchBlockchainBalance]);
+
+    useEffect(() => {
+        let interval;
+        if (showDetails) {
+            setTimeLeft(30);
+            const force = shouldRefreshRef.current;
+            fetchBlockchainBalance(force);
+            shouldRefreshRef.current = false;
+
+            interval = setInterval(() => {
+                setTimeLeft((prevTime) => {
+                    if (prevTime <= 1) {
+                        clearInterval(interval);
+                        setShowDetails(false);
+                        return 0;
+                    }
+                    return prevTime - 1;
+                });
+            }, 1000);
+        }
+        return () => clearInterval(interval);
+    }, [showDetails, fetchBlockchainBalance]);
     useEffect(() => {
         let interval;
         if (showDetails) {

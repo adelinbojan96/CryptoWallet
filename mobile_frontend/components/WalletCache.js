@@ -17,18 +17,18 @@ export const WalletCache = {
             if (savedHash === encryptedHex) {
                 const cachedData = await AsyncStorage.getItem(cacheKey);
                 if (cachedData) {
-                    console.log(`[Cache Hit] ${key} - Sărim peste decriptare.`);
+                    //console.log(`[Cache Hit] ${key} - Skip decrypting.`);
                     return JSON.parse(cachedData);
                 }
             }
-            console.log(`[Cache Miss/Update] ${key} - Decriptăm...`);
+            //console.log(`[Cache Miss/Update] ${key} - Decrypting...`);
             const freshData = await decryptFn(encryptedHex);
             await AsyncStorage.setItem(hashKey, encryptedHex);
             await AsyncStorage.setItem(cacheKey, JSON.stringify(freshData));
 
             return freshData;
         } catch (error) {
-            console.error(`Cache Error for ${key}:`, error);
+            //console.error(`Cache Error for ${key}:`, error);
             return { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
         }
     }

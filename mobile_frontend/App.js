@@ -1,5 +1,4 @@
 import 'react-native-get-random-values';
-
 import { StyleSheet } from 'react-native';
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { NavigationContainer } from "@react-navigation/native";
@@ -12,6 +11,8 @@ import TrendingCoins from './screens/TrendingCoins';
 import { AuthProvider } from "./components/AccountDetails";
 import Profile from "./screens/Profile";
 import CoinView from "./screens/CoinView";
+import AllAssets from "./components/PortofolioComponents/AllAssets";
+import TransferScreen from "./screens/TransferScreen";
 
 const Stack = createNativeStackNavigator();
 
@@ -34,6 +35,7 @@ export default function App() {
                             presentation: 'modal'
                         }}
                     >
+                        <Stack.Screen name="AllAssets" component={AllAssets} />
                         <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
                         <Stack.Screen name="Profile" component={Profile} />
                         <Stack.Screen name="CoinView" component={CoinView} />
@@ -53,6 +55,11 @@ export default function App() {
                         <Stack.Screen
                             name="PortfolioDashboard"
                             component={PortfolioDashboard}
+                            options={{ animation: 'none' }}
+                        />
+                        <Stack.Screen
+                            name="TransferScreen"
+                            component={TransferScreen}
                             options={{ animation: 'none' }}
                         />
                     </Stack.Group>

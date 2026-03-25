@@ -1,24 +1,109 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { Home, PieChart, ArrowLeftRight, Settings } from 'lucide-react-native';
+import React, { useEffect, useRef } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing, DeviceEventEmitter } from 'react-native';
+import {Home, PieChart, ArrowLeftRight, UserIcon} from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+
 export function BottomNav() {
     const navigation = useNavigation();
-
     const route = useRoute();
     const currentRouteName = route.name;
-    const {username, wallet_address} = route.params || {};
+    const { username, wallet_address } = route.params || {};
+
+    const translateY = useRef(new Animated.Value(0)).current;
+    const isHidden = useRef(false);
+    const idleTimer = useRef(null);
+
+    const showNav = () => {
+        if (isHidden.current) {
+            isHidden.current = false;
+            Animated.timing(translateY, {
+                toValue: 0,
+                duration: 300,
+                easing: Easing.out(Easing.back(1.5)),
+                useNativeDriver: true,
+            }).start();
+        }
+    };
+
+    const hideNav = () => {
+        if (!isHidden.current) {
+            isHidden.current = true;
+            Animated.timing(translateY, {
+                toValue: 200,
+                duration: 300,
+                easing: Easing.in(Easing.ease),
+                useNativeDriver: true,
+            }).start();
+        }
+    };
+
+    const resetIdleTimer = () => {
+        if (idleTimer.current) clearTimeout(idleTimer.current);
+        idleTimer.current = setTimeout(() => {
+            hideNav();
+        }, 2000);
+    };
+
+    useEffect(() => {
+        const showButtonRef = () => {
+            if (isHidden.current) {
+                isHidden.current = false;
+                Animated.timing(translateY, {
+                    toValue: 0,
+                    duration: 300,
+                    easing: Easing.out(Easing.back(1.5)),
+                    useNativeDriver: true,
+                }).start();
+            }
+        };
+
+        const hideButtonRef = () => {
+            if (!isHidden.current) {
+                isHidden.current = true;
+                Animated.timing(translateY, {
+                    toValue: 130,
+                    duration: 300,
+                    easing: Easing.in(Easing.ease),
+                    useNativeDriver: true,
+                }).start();
+            }
+        };
+
+        const resetTimer = () => {
+            if (idleTimer.current) clearTimeout(idleTimer.current);
+            idleTimer.current = setTimeout(hideButtonRef, 2000);
+        };
+        const scrollListener = DeviceEventEmitter.addListener('onScrollDirection', (event) => {
+            const direction = event?.direction ?? event;
+            if (direction === 'up') {
+                showButtonRef();
+                resetTimer();
+            } else if (direction === 'down') {
+                hideButtonRef();
+            }
+        });
+
+        resetTimer();
+
+        return () => {
+            scrollListener.remove();
+            if (idleTimer.current) clearTimeout(idleTimer.current);
+        };
+    }, []);
+
     return (
-        <View style={styles.container}>
-            <View style={styles.content}>
+        <Animated.View style={[styles.wrapper, { transform: [{ translateY }] }]} pointerEvents="box-none">
+            <View style={styles.navBackground} />
+
+            <View style={styles.content} pointerEvents="box-none">
                 <NavItem
                     icon={Home}
                     label="Home"
                     target="HomeDashboard"
                     active={currentRouteName === "HomeDashboard"}
                     navigation={navigation}
-                    params = {{ username, wallet_address }}
+                    params={{ username, wallet_address }}
                 />
                 <NavItem
                     icon={PieChart}
@@ -26,14 +111,29 @@ export function BottomNav() {
                     target="PortfolioDashboard"
                     active={currentRouteName === "PortfolioDashboard"}
                     navigation={navigation}
-                    params = {{ username, wallet_address }}
+                    params={{ username, wallet_address }}
                 />
 
-                <View style={styles.floatingButtonContainer}>
-                    <View style={styles.floatingButton}>
-                        <ArrowLeftRight color="#0F1B2D" size={24} />
-                    </View>
+                <View style={styles.floatingButtonContainer} pointerEvents="box-none">
+                    <TouchableOpacity
+                        style={[
+                            styles.floatingButton,
+                            currentRouteName === "TransferScreen" && { backgroundColor: '#FFFFFF' }
+                        ]}
+                        activeOpacity={0.8}
+                        onPress={() => {
+                            showNav();
+                            resetIdleTimer();
+                            navigation.navigate("TransferScreen", { username, wallet_address });
+                        }}
+                    >
+                        <ArrowLeftRight
+                            color={currentRouteName === "TransferScreen" ? "#C8E62E" : "#0F1B2D"}
+                            size={28}
+                        />
+                    </TouchableOpacity>
                 </View>
+
                 <NavItem
                     icon={(props) => <MaterialCommunityIcons name="robot-excited-outline" {...props} />}
                     label="AI"
@@ -41,23 +141,20 @@ export function BottomNav() {
                     navigation={navigation}
                 />
                 <NavItem
-                    icon={Settings}
-                    label="Settings"
+                    icon={UserIcon}
+                    label="Contacts"
                     active={false}
                     navigation={navigation}
                 />
             </View>
-        </View>
+        </Animated.View>
     );
 }
 
 function NavItem({ icon: Icon, label, target, active, navigation, params }) {
-
     const handlePress = () => {
         if (target) {
             navigation.navigate(target, params);
-        } else {
-            console.log(`Navigation target for ${label} not defined yet.`);
         }
     };
 
@@ -65,6 +162,7 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
         <TouchableOpacity
             style={styles.navItem}
             onPress={handlePress}
+            activeOpacity={0.7}
         >
             <Icon
                 size={24}
@@ -82,31 +180,49 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
 }
 
 const styles = StyleSheet.create({
-    container: {
+    wrapper: {
         position: 'absolute',
-        bottom: 0,
+        bottom: Platform.OS === 'ios' ? 40 : 25,
         left: 0,
         right: 0,
-        backgroundColor: '#0F1B2D',
-        borderTopWidth: 1,
-        borderTopColor: '#1A2942',
-        paddingHorizontal: 24,
-        paddingVertical: 16,
-        paddingBottom: 32,
+        height: 120,
+        justifyContent: 'flex-end',
+        zIndex: 100,
+    },
+    navBackground: {
+        position: 'absolute',
+        bottom: 0,
+        left: 20,
+        right: 20,
+        height: 80,
+        backgroundColor: '#162335',
+        borderRadius: 40,
+        borderWidth: 1,
+        borderColor: 'rgba(200, 230, 46, 0.2)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.3,
+        shadowRadius: 15,
+        elevation: 10,
     },
     content: {
         flexDirection: 'row',
         justifyContent: 'space-between',
-        alignItems: 'center',
+        alignItems: 'flex-end',
+        paddingHorizontal: 40,
+        paddingBottom: 18,
     },
     floatingButtonContainer: {
-        marginTop: -48,
+        marginBottom: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 90,
     },
     floatingButton: {
-        width: 56,
-        height: 56,
+        width: 72,
+        height: 72,
         backgroundColor: '#C8E62E',
-        borderRadius: 28,
+        borderRadius: 40,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 4,
@@ -121,10 +237,12 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         gap: 4,
         padding: 5,
+        paddingBottom: 0,
+        zIndex: 101,
     },
     navLabel: {
         fontSize: 10,
-        fontWeight: '500',
+        fontWeight: '600',
     },
     navLabelActive: {
         color: '#C8E62E',

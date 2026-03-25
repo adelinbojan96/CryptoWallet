@@ -1,9 +1,13 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Animated, Image } from 'react-native';
+import { useLivePrices } from '../useLivePrices';
+import { useNavigation } from '@react-navigation/native';
 
 export function AssetsList({ data }) {
     const assets = data?.assets || [];
     const anims = useRef([]).current;
+    const navigation = useNavigation();
+    const livePricesMap = useLivePrices('ALL');
 
     useEffect(() => {
         if (assets.length > anims.length) {
@@ -41,36 +45,52 @@ export function AssetsList({ data }) {
         <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Assets Owned</Text>
-                <TouchableOpacity><Text style={styles.seeAllText}>See All</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => navigation.navigate("AllAssets", {assets})}>
+                    <Text style={styles.seeAllText}>See All</Text>
+                </TouchableOpacity>
             </View>
 
             <View style={styles.list}>
-                {assets.map((asset, index) => (
-                    <Animated.View
-                        key={asset.token_id}
-                        style={[
-                            styles.assetItem,
-                            anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
-                        ]}
-                    >
-                        <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent}>
-                            <View style={styles.leftContent}>
-                                <View style={[styles.iconContainer, { backgroundColor: asset.color }]}>
-                                    <Text style={styles.tickerIconText}>{asset.ticker[0]}</Text>
+                {assets.map((asset, index) => {
+                    const liveCoin = Object.values(livePricesMap).find(
+                        c => c.symbol?.toLowerCase() === asset.ticker?.toLowerCase()
+                    );
+                    const imageUrl = liveCoin?.image;
+
+                    return (
+                        <Animated.View
+                            key={asset.token_id}
+                            style={[
+                                styles.assetItem,
+                                anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
+                            ]}
+                        >
+                            <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent}>
+                                <View style={styles.leftContent}>
+
+                                    {/* Render Image if found, otherwise fallback to the colored circle */}
+                                    {imageUrl ? (
+                                        <Image source={{ uri: imageUrl }} style={styles.coinImage} />
+                                    ) : (
+                                        <View style={[styles.iconContainer, { backgroundColor: asset.color }]}>
+                                            <Text style={styles.tickerIconText}>{asset.ticker[0]}</Text>
+                                        </View>
+                                    )}
+
+                                    <View>
+                                        <Text style={styles.assetName}>{asset.name}</Text>
+                                        <Text style={styles.assetAmount}>{asset.balance_crypto.toFixed(6)} {asset.ticker}</Text>
+                                    </View>
                                 </View>
-                                <View>
-                                    <Text style={styles.assetName}>{asset.name}</Text>
-                                    <Text style={styles.assetAmount}>{asset.balance_crypto.toFixed(6)} {asset.ticker}</Text>
+                                <View style={styles.rightContent}>
+                                    <Text style={styles.assetValue}>
+                                        ${asset.fiat_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </Text>
                                 </View>
-                            </View>
-                            <View style={styles.rightContent}>
-                                <Text style={styles.assetValue}>
-                                    ${asset.fiat_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
-                    </Animated.View>
-                ))}
+                            </TouchableOpacity>
+                        </Animated.View>
+                    );
+                })}
             </View>
         </View>
     );
@@ -87,6 +107,7 @@ const styles = StyleSheet.create({
     leftContent: { flexDirection: 'row', alignItems: 'center', gap: 16 },
     iconContainer: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2 },
     tickerIconText: { color: 'white', fontWeight: 'bold', fontSize: 14 },
+    coinImage: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#1A2942' },
     assetName: { color: 'white', fontWeight: '500', fontSize: 14 },
     assetAmount: { color: '#8A95A7', fontSize: 12, marginTop: 2 },
     rightContent: { alignItems: 'flex-end' },

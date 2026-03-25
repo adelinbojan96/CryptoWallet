@@ -7,3 +7,7 @@ sudo systemctl stop ufw
 
 comanda sa deschid ganache local:
 ganache-cli -h 0.0.0.0 -p 7545 --mnemonic "brand clog two layer thing modify elite youth stand message wink place" --db ./ganache_data
+
+
+comanda pentru emulator:
+ANDROID_EMU_OPENGL_ENGINE=desktop /opt/android-sdk/emulator/emulator -avd DroidPlay -gpu host -feature -Vulkan

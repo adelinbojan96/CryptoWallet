@@ -64,50 +64,48 @@ export function RecentTransactions() {
 
     return (
         <View style={styles.container}>
-            <View style={styles.header}>
-                <Text style={styles.headerTitle}>Recent Transactions</Text>
-                {transactions.length > 0 && (
-                    <TouchableOpacity onPress={clearHistory}>
-                        <Text style={styles.viewAllText}>Clear</Text>
-                    </TouchableOpacity>
-                )}
-            </View>
+            {transactions.length > 0 && (
+                <>
+                    <View style={styles.header}>
+                        <Text style={styles.headerTitle}>Recent Transactions</Text>
+                        <TouchableOpacity onPress={clearHistory}>
+                            <Text style={styles.viewAllText}>Clear</Text>
+                        </TouchableOpacity>
+                    </View>
 
-            {transactions.length === 0 ? (
-                <Text style={{ color: '#8A95A7' }}>No transactions in this session.</Text>
-            ) : (
-                <View style={styles.list}>
-                    {transactions.map((tx, index) => {
-                        const { icon: Icon, color } = getTxDisplay(tx.type);
-                        return (
-                            <Animated.View
-                                key={tx.id}
-                                style={[
-                                    styles.transactionItem,
-                                    anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
-                                ]}
-                            >
-                                <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent}>
-                                    <View style={styles.leftContent}>
-                                        <View style={[styles.iconContainer, { backgroundColor: `${color}20` }]}>
-                                            <Icon size={20} color={color} />
+                    <View style={styles.list}>
+                        {transactions.map((tx, index) => {
+                            const { icon: Icon, color } = getTxDisplay(tx.type);
+                            return (
+                                <Animated.View
+                                    key={tx.id}
+                                    style={[
+                                        styles.transactionItem,
+                                        anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
+                                    ]}
+                                >
+                                    <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent}>
+                                        <View style={styles.leftContent}>
+                                            <View style={[styles.iconContainer, { backgroundColor: `${color}20` }]}>
+                                                <Icon size={20} color={color} />
+                                            </View>
+                                            <View>
+                                                <Text style={styles.txTitle}>{tx.title}</Text>
+                                                <Text style={styles.txDate}>{tx.date}</Text>
+                                            </View>
                                         </View>
-                                        <View>
-                                            <Text style={styles.txTitle}>{tx.title}</Text>
-                                            <Text style={styles.txDate}>{tx.date}</Text>
+                                        <View style={styles.rightContent}>
+                                            <Text style={[styles.amountText, (tx.type === 'received' || tx.type === 'bought') ? styles.textPositive : styles.textWhite]}>
+                                                {tx.amount}
+                                            </Text>
+                                            <Text style={styles.typeText}>{tx.type}</Text>
                                         </View>
-                                    </View>
-                                    <View style={styles.rightContent}>
-                                        <Text style={[styles.amountText, (tx.type === 'received' || tx.type === 'bought') ? styles.textPositive : styles.textWhite]}>
-                                            {tx.amount}
-                                        </Text>
-                                        <Text style={styles.typeText}>{tx.type}</Text>
-                                    </View>
-                                </TouchableOpacity>
-                            </Animated.View>
-                        );
-                    })}
-                </View>
+                                    </TouchableOpacity>
+                                </Animated.View>
+                            );
+                        })}
+                    </View>
+                </>
             )}
         </View>
     );

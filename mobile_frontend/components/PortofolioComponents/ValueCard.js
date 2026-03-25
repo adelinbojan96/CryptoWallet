@@ -15,7 +15,7 @@ export function ValueCard({ data }) {
             <View style={styles.card}>
                 <View style={styles.statsRow}>
                     <View style={styles.statColumn}>
-                        <Text style={styles.label}>Amount Invested</Text>
+                        <Text style={styles.label}>Current Amount</Text>
                         <Text style={styles.valueText}>
                             ${data.total_crypto_usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </Text>

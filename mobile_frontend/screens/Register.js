@@ -173,9 +173,17 @@ export default function Register({ navigation }) {
                 <View style={styles.registerView}>
                     <TouchableOpacity style={styles.registerButton} onPress={onRegisterPress} disabled={isLoading}>
                         <Image source={require("../assets/rotating_ethereum.gif")} style={styles.ethereumIcon} />
-                        <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER ACCOUNT"}</Text>
+                        <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER  ACCOUNT"}</Text>
                     </TouchableOpacity>
                 </View>
+
+                <View style={styles.googleRegisterView}>
+                    <TouchableOpacity style={styles.googleButton} disabled={isLoading}>
+                        <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
+                        <Text style={styles.googleButtonText}>REGISTER WITH GOOGLE</Text>
+                    </TouchableOpacity>
+                </View>
+
                 {isLoading && (
                     <View style={styles.loadingContainer}>
                         <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
@@ -242,7 +250,7 @@ const styles = StyleSheet.create({
     input: { width: '75%', height: 50, backgroundColor: '#FFFFFF', borderRadius: 10, marginTop: 20, color: '#0F1B2D', fontSize: 14, fontFamily: 'monospace', paddingHorizontal: 20, elevation: 5 },
     registerButton: { width: 220, height: 50, backgroundColor: '#C8E62E', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, elevation: 10 },
     ethereumIcon: { width: 30, height: 30, marginRight: 10 },
-    buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
+    buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 2 },
     loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 999 },
     loadingGif: { width: 150, height: 150 },
     loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
@@ -261,5 +269,9 @@ const styles = StyleSheet.create({
     modalBtnTextGray: { color: '#8A95A7', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
     keyContainer: { backgroundColor: '#1A2942', padding: 15, borderRadius: 10, width: '100%', marginBottom: 20, borderWidth: 1, borderColor: '#2A3B55' },
     keyText: { color: '#C8E62E', fontFamily: 'monospace', fontSize: 12, textAlign: 'center', letterSpacing: 0.5 },
-    copyButton: { backgroundColor: '#C8E62E', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 10, marginBottom: 15, width: '100%', alignItems: 'center' }
+    copyButton: { backgroundColor: '#C8E62E', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 10, marginBottom: 15, width: '100%', alignItems: 'center' },
+    googleButton: { width: 220, height: 50, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 },
+    googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
+    googleRegisterView: { alignItems: 'center', marginTop: 25 },
+    googleIcon: { width: 20, height: 20, marginRight: 10 },
 });
