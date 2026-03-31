@@ -1,32 +1,55 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet, Platform } from 'react-native';
-import { TrendingUp, TrendingDown } from 'lucide-react-native';
+import { TrendingUp, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react-native';
 import { useLivePrices } from '../useLivePrices';
 import { useNavigation } from "@react-navigation/native";
 
-const categories = ['Price', '%Change', 'Volume'];
+const categories = ['Price', 'Change', 'Volume'];
 
 export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
     const navigation = useNavigation();
     const [activeTab, setActiveTab] = useState('Price');
+    // 'desc' = normal (High to Low), 'asc' = reversed (Low to High)
+    const [sortDirection, setSortDirection] = useState('desc');
     const livePricesMap = useLivePrices('ALL');
+
+    const handleTabPress = (cat) => {
+        if (activeTab === cat) {
+            // Tapping the same button toggles direction
+            setSortDirection(prev => (prev === 'desc' ? 'asc' : 'desc'));
+        } else {
+            // Tapping a new button resets to default descending
+            setActiveTab(cat);
+            setSortDirection('desc');
+        }
+    };
 
     const coinList = useMemo(() => {
         const coins = Object.values(livePricesMap);
 
         return coins.sort((a, b) => {
+            let valA, valB;
+
             switch (activeTab) {
                 case 'Price':
-                    return (b.current_price || 0) - (a.current_price || 0);
-                case '%Change':
-                    return (b.price_change_percentage_24h || 0) - (a.price_change_percentage_24h || 0);
+                    valA = a.current_price || 0;
+                    valB = b.current_price || 0;
+                    break;
+                case 'Change':
+                    valA = a.price_change_percentage_24h || 0;
+                    valB = b.price_change_percentage_24h || 0;
+                    break;
                 case 'Volume':
-                    return (b.total_volume || 0) - (a.total_volume || 0);
+                    valA = a.total_volume || 0;
+                    valB = b.total_volume || 0;
+                    break;
                 default:
                     return 0;
             }
+
+            return sortDirection === 'desc' ? valB - valA : valA - valB;
         });
-    }, [livePricesMap, activeTab]);
+    }, [livePricesMap, activeTab, sortDirection]);
 
     const renderCoinItem = ({ item: coin }) => {
         const isPositive = coin.price_change_percentage_24h >= 0;
@@ -94,18 +117,25 @@ export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
                                         {categories.map((cat) => (
                                             <TouchableOpacity
                                                 key={cat}
-                                                onPress={() => setActiveTab(cat)}
+                                                onPress={() => handleTabPress(cat)}
                                                 style={[
                                                     styles.tab,
                                                     activeTab === cat ? styles.tabActive : styles.tabInactive
                                                 ]}
                                             >
-                                                <Text style={[
-                                                    styles.tabText,
-                                                    activeTab === cat ? styles.tabTextActive : styles.tabTextInactive
-                                                ]}>
-                                                    {cat}
-                                                </Text>
+                                                <View style={styles.tabContent}>
+                                                    <Text style={[
+                                                        styles.tabText,
+                                                        activeTab === cat ? styles.tabTextActive : styles.tabTextInactive
+                                                    ]}>
+                                                        {cat}
+                                                    </Text>
+                                                    {activeTab === cat && (
+                                                        sortDirection === 'desc'
+                                                            ? <ChevronDown size={12} color="#0F1B2D" />
+                                                            : <ChevronUp size={12} color="#0F1B2D" />
+                                                    )}
+                                                </View>
                                             </TouchableOpacity>
                                         ))}
                                     </View>
@@ -228,6 +258,11 @@ const styles = StyleSheet.create({
     },
     tabInactive: {
         backgroundColor: 'rgba(255, 255, 255, 0.05)',
+    },
+    tabContent: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
     },
     tabText: {
         fontSize: 12,

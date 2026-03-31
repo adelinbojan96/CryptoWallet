@@ -14,9 +14,22 @@ class UserProfile(models.Model):
     verification_token = models.UUIDField(default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
     avatar_id = models.CharField(max_length=50, blank=True, null=True)
+    expo_push_token = models.CharField(max_length=255, blank=True, null=True)
 
     def __str__(self):
         return f"{self.user.username} Profile"
+
+class Contact(models.Model):
+    owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='contacts_owned')
+    contact_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='contact_of')
+    nickname = models.CharField(max_length=100, blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = ('owner', 'contact_user')
+
+    def __str__(self):
+        return f"{self.owner.username} -> {self.contact_user.username}"
 
 @receiver(post_save, sender=User)
 def create_or_update_user_profile(sender, instance, created, **kwargs):

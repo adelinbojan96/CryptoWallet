@@ -94,8 +94,34 @@ class ZkInitiateProxyView(APIView):
             payload["sender_id"] = request.user.id
             payload["sender_address"] = request.user.profile.wallet_address
 
+            if "amount" in payload:
+                del payload["amount"]
+
             response = requests.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload)
-            return Response(response.json(), status=response.status_code)
+            zk_data = response.json()
+
+            if response.status_code == 200 and profile.expo_push_token:
+                push_payload = {
+                    "to": profile.expo_push_token,
+                    "sound": "default",
+                    "title": "Incoming Transfer",
+                    "body": f"Transfer incoming from {payload['sender_address'][:6]}...",
+                    "data": {
+                        "type": "PAYMENT_RECEIVED",
+                        "pending_id": zk_data.get("pending_id"),
+                        "encrypted_payload": payload.get("encrypted_payload"),
+                        "sender_address": payload["sender_address"],
+                        "sender_id": payload["sender_id"],
+                        "receiver_id": payload["receiver_id"],
+                        "token_id": payload.get("token_id")
+                    }
+                }
+                try:
+                    requests.post("https://exp.host/--/api/v2/push/send", json=push_payload, timeout=5)
+                except Exception:
+                    pass
+
+            return Response(zk_data, status=response.status_code)
         except UserProfile.DoesNotExist:
             return Response({"error": "Recipient not found"}, status=404)
         except requests.exceptions.RequestException as e:
@@ -364,17 +390,21 @@ class VerifyEmailView(APIView):
             user.is_active = True
             user.save()
 
-            UserProfile.objects.filter(user=user).update(
-                email=encrypted_email,
-                email_hash=hashed_email,
-                wallet_address=user_data.get('wallet_address', ''),
-                public_key=user_data.get('public_key', ''),
-                is_email_verified=True
-            )
+            profile = user.profile
+            profile.email = encrypted_email
+            profile.email_hash = hashed_email
+            profile.wallet_address = user_data.get('wallet_address', '')
+            profile.public_key = user_data.get('public_key', '')
+            profile.expo_push_token = user_data.get('expo_push_token', '')
+            profile.is_email_verified = True
+            profile.save()
 
             try:
-                requests.post(f"{ZK_SERVICE_URL}/register/", json={"public_key": user_data.get('public_key', '')})
-            except Exception as e:
+                requests.post(f"{ZK_SERVICE_URL}/register/", json={
+                        "public_key": user_data.get('public_key', ''),
+                        "user_id": user.id
+                    })
+            except Exception:
                 pass
 
             return HttpResponse("""
@@ -419,7 +449,12 @@ class LoginView(APIView):
         if serializer.is_valid():
             user = serializer.validated_data['user']
             try:
-                wallet_address = user.profile.wallet_address
+                profile = user.profile
+                wallet_address = profile.wallet_address
+                push_token = request.data.get('expo_push_token')
+                if push_token and profile.expo_push_token != push_token:
+                    profile.expo_push_token = push_token
+                    profile.save()
             except UserProfile.DoesNotExist:
                 wallet_address = ""
 
@@ -499,4 +534,49 @@ class CurrenciesView(APIView):
             response = requests.get(f"{ZK_SERVICE_URL}/internal/currencies/{user_id}/")
             return Response(response.json(), status=response.status_code)
         except Exception as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+class ContactListView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        contacts = Contact.objects.filter(owner=request.user).select_related('contact_user', 'contact_user__profile')
+
+        data = []
+        for c in contacts:
+            profile = c.contact_user.profile
+            data.append({
+                "id": c.id,
+                "nickname": c.nickname or c.contact_user.username,
+                "username": c.contact_user.username,
+                "wallet_address": profile.wallet_address,
+                "public_key": profile.public_key,
+                "avatar_id": profile.avatar_id
+            })
+
+        return Response(data)
+
+    def post(self, request):
+        target_address = request.data.get('wallet_address')
+        nickname = request.data.get('nickname', '')
+
+        try:
+            target_profile = UserProfile.objects.get(wallet_address__iexact=target_address)
+            contact, created = Contact.objects.get_or_create(
+                owner=request.user,
+                contact_user=target_profile.user,
+                defaults={'nickname': nickname}
+            )
+            return Response({"status": "success", "message": "Contact added"}, status=201)
+        except UserProfile.DoesNotExist:
+            return Response({"error": "User with this address not found"}, status=404)
+
+class MerkleLeavesProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, *args, **kwargs):
+        try:
+            response = requests.get(f"{ZK_SERVICE_URL}/merkle-leaves/")
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)

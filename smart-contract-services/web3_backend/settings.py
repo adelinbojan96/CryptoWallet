@@ -7,6 +7,11 @@ load_dotenv()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+STATIC_URL = 'static/'
+STATICFILES_DIRS = [
+    os.path.join(BASE_DIR, 'static'),
+]
+
 SECRET_KEY = 'django-insecure-$^mkp%6_$zp#*&%uz*@y#co$x$0l78(xz_si=^uh_in=j4qbfr'
 
 DEBUG = True

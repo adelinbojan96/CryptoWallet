@@ -42,7 +42,7 @@ export function BottomNav() {
         if (idleTimer.current) clearTimeout(idleTimer.current);
         idleTimer.current = setTimeout(() => {
             hideNav();
-        }, 2000);
+        }, 5000);
     };
 
     useEffect(() => {
@@ -72,7 +72,7 @@ export function BottomNav() {
 
         const resetTimer = () => {
             if (idleTimer.current) clearTimeout(idleTimer.current);
-            idleTimer.current = setTimeout(hideButtonRef, 2000);
+            idleTimer.current = setTimeout(hideButtonRef, 4000);
         };
         const scrollListener = DeviceEventEmitter.addListener('onScrollDirection', (event) => {
             const direction = event?.direction ?? event;
@@ -166,8 +166,8 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
         >
             <Icon
                 size={24}
-                color={active ? '#C8E62E' : '#8A95A7'}
-                fill={active ? '#C8E62E' : 'none'}
+                color={active ? '#D4F53C' : '#B0BACA'}
+                fill={active ? '#D4F53C' : 'none'}
             />
             <Text style={[
                 styles.navLabel,
@@ -189,16 +189,17 @@ const styles = StyleSheet.create({
         justifyContent: 'flex-end',
         zIndex: 100,
     },
+    // ─── CHANGED: transparent nav background ───
     navBackground: {
         position: 'absolute',
         bottom: 0,
         left: 20,
         right: 20,
         height: 80,
-        backgroundColor: '#162335',
+        backgroundColor: 'rgba(22, 35, 53, 0.7)',
         borderRadius: 40,
-        borderWidth: 1,
-        borderColor: 'rgba(200, 230, 46, 0.2)',
+        borderWidth: 0.5,
+        borderColor: 'rgba(255, 255, 255, 0.08)',
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 10 },
         shadowOpacity: 0.3,
@@ -242,12 +243,12 @@ const styles = StyleSheet.create({
     },
     navLabel: {
         fontSize: 10,
-        fontWeight: '600',
+        fontWeight: '700',
     },
     navLabelActive: {
-        color: '#C8E62E',
+        color: '#D4F53C',
     },
     navLabelInactive: {
-        color: '#8A95A7',
+        color: '#B0BACA',
     },
 });

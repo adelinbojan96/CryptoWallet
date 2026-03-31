@@ -1,22 +1,26 @@
-import { StyleSheet, View, Text, TouchableOpacity, TextInput, Image, Keyboard, TouchableWithoutFeedback, Modal } from "react-native";
+import * as SecureStore from "expo-secure-store";
+import { StyleSheet, View, Text, TouchableOpacity, TextInput, Image, Keyboard, TouchableWithoutFeedback, Modal, LogBox } from "react-native";
 import { useState, useContext } from "react";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
-import * as SecureStore from 'expo-secure-store';
 
-export default function Login({navigation}) {
+// 🛑 Oprește spam-ul din terminal
+LogBox.ignoreLogs([
+    "Codegen didn't run",
+    "expo-notifications"
+]);
+
+export default function Login({ navigation }) {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');
-
     const [showImportModal, setShowImportModal] = useState(false);
     const [importedPrivateKey, setImportedPrivateKey] = useState('');
     const [tempUserData, setTempUserData] = useState(null);
-
     const [isLoading, setIsLoading] = useState(false);
     const [loadingMessage, setLoadingMessage] = useState('');
 
     const { login } = useContext(AuthContext);
-    const PYTHON_GATEWAY_SERVER_URL = 'http://100.126.72.9:8088/api/gateway/';
+    const PYTHON_GATEWAY_SERVER_URL = 'http://100.126.72.9:8088/api/gateway';
 
     const handleLogin = async () => {
         if (!username || !password) {
@@ -24,25 +28,24 @@ export default function Login({navigation}) {
             return;
         }
 
-        const payload = { username, password };
-
         try {
-            const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'login/', {
+            const payload = { username, password, expo_push_token: "" };
+
+            const response = await fetch(`${PYTHON_GATEWAY_SERVER_URL}/login/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
 
+            // Citirea directă a JSON-ului fără conversie intermediară în text
             const data = await response.json();
 
             if (response.ok) {
                 await SecureStore.setItemAsync('jwt_token', data.access);
-
                 const storedKey = await SecureStore.getItemAsync('user_private_key');
 
                 if (storedKey) {
                     const walletData = await WalletService.getOrCreateWallet();
-
                     if (walletData.address.toLowerCase() === data.wallet_address.toLowerCase()) {
                         await login({ ...data, public_key: walletData.publicKey, private_key: walletData.privateKey });
                         navigation.navigate('HomeDashboard', { username: data.username, wallet_address: data.wallet_address });
@@ -55,19 +58,13 @@ export default function Login({navigation}) {
                     setShowImportModal(true);
                 }
             } else {
-                let errorMessage = "Login failed.";
-                if (data && typeof data === 'object') {
-                    const errorKeys = Object.keys(data);
-                    if (errorKeys.length > 0) errorMessage = errorKeys[0];
-                }
-                alert(errorMessage);
+                alert(data.detail || "Login failed.");
             }
+        } catch (error) {
+            console.error("Technical Login Error:", error);
+            alert("Network connection error. Ensure Tailscale is active.");
         }
-        catch (error) {
-            alert("Network error. Please check your internet connection.");
-        }
-    }
-
+    };
     const handleGoogleLogin = async () => {
         alert("Google Authentication coming soon!");
     };
@@ -93,10 +90,9 @@ export default function Login({navigation}) {
                 navigation.navigate('HomeDashboard', { username: tempUserData.username, wallet_address: tempUserData.wallet_address });
             } else {
                 await SecureStore.deleteItemAsync('user_private_key');
-                await SecureStore.deleteItemAsync('user_wallet_address');
                 setIsLoading(false);
                 setShowImportModal(true);
-                alert("Identity mismatch: This private key does not match your account's registered wallet.");
+                alert("Identity mismatch: This private key does not match your account.");
             }
         } catch (error) {
             await SecureStore.deleteItemAsync('user_private_key');
@@ -116,13 +112,13 @@ export default function Login({navigation}) {
                         <Text style={styles.title}>your  account</Text>
                     </View>
                 </View>
-                <View style = {styles.middleContainer}>
+                <View style={styles.middleContainer}>
                     <TextInput style={styles.input} placeholder="Enter username" placeholderTextColor="#4A6A8A" value={username} onChangeText={setUsername} autoCapitalize="none" />
                     <TextInput style={[styles.input, { marginTop: 30 }]} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
                 </View>
 
                 <View style={styles.loginView}>
-                    <TouchableOpacity style = {styles.loginButton} onPress={handleLogin}>
+                    <TouchableOpacity style={styles.loginButton} onPress={handleLogin}>
                         <Image source={require("../assets/rotating_ethereum.gif")} style={styles.ethereumIcon} />
                         <Text style={styles.buttonText}>LOG INTO PLATFORM</Text>
                     </TouchableOpacity>
@@ -185,20 +181,15 @@ const styles = StyleSheet.create({
     title: { fontSize: 32, fontWeight: 'bold', color: '#0F1B2D', fontFamily: 'Farah', marginTop: 16 },
     highlightText: { color: '#C8E62E', fontWeight: 'bold' },
     titleContainer: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 2, elevation: 10 },
-
     loginButton: { width: 200, height: 50, backgroundColor: '#C8E62E', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#C8E62E', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 3, elevation: 10 },
     googleButton: { width: 200, height: 50, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 },
-
     middleContainer: { marginTop: 180, alignItems: 'center' },
     input: { width: '75%', height: 50, backgroundColor: '#FFFFFF', borderRadius: 10, color: '#0F1B2D', fontSize: 14, fontFamily: 'monospace', paddingHorizontal: 20, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84 },
-
     ethereumIcon: { width: 30, height: 30, marginRight: 10 },
     googleIcon: { width: 20, height: 20, marginRight: 10 },
-
     registerText: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontFamily: 'monospace' },
     buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
     googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
-
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
     modalContent: { width: '85%', backgroundColor: '#0F1B2D', borderRadius: 20, padding: 25, alignItems: 'center', elevation: 20, borderColor: '#C8E62E', borderWidth: 0.5, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.5, shadowRadius: 10 },
     modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#e74c3c', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1, textAlign: 'center' },

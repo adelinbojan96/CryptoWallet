@@ -1,8 +1,8 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+
 import {
-    ArrowLeft,
     Shield,
     Calendar,
     Mail,
@@ -14,6 +14,7 @@ import {
     Eye,
     EyeOff
 } from 'lucide-react-native';
+
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../components/AccountDetails';
@@ -52,7 +53,6 @@ export default function ProfileScreen() {
                 setLoading(false);
                 return;
             }
-
             try {
                 const token = await SecureStore.getItemAsync('jwt_token');
                 if (!token) {
@@ -119,7 +119,6 @@ export default function ProfileScreen() {
 
     const handleRevealPrivateKey = () => {
         if (showPrivateKey) {
-            // Allow manual hiding before timer runs out
             setShowPrivateKey(false);
             setPrivateKey('');
             setKeyTimer(0);
@@ -140,7 +139,7 @@ export default function ProfileScreen() {
                             if (key) {
                                 setPrivateKey(key);
                                 setShowPrivateKey(true);
-                                setKeyTimer(30); // Set countdown to 30 seconds
+                                setKeyTimer(30);
                             } else {
                                 Alert.alert("Error", "Private key not found on this device.");
                             }
@@ -184,6 +183,7 @@ export default function ProfileScreen() {
             navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
         } catch (e) {}
     };
+
     const updateAvatarOnServer = async (avatarId) => {
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
@@ -232,14 +232,8 @@ export default function ProfileScreen() {
     };
 
     return (
-        <SafeAreaView style={styles.container}>
-            <View style={styles.header}>
-                <TouchableOpacity onPress={() => navigation.goBack()} style={styles.iconButton}>
-                    <ArrowLeft color="#CBD5E1" size={24} />
-                </TouchableOpacity>
-                <Text style={styles.headerTitle}>Account</Text>
-            </View>
-
+        // edges={['top', 'left', 'right']} — no bottom inset, no phantom footer
+        <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.profileHeader}>
                     <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.avatarWrapper}>
@@ -269,7 +263,6 @@ export default function ProfileScreen() {
                 <View style={styles.card}>
                     <Text style={styles.cardTitle}>Security</Text>
 
-                    {/* Password Item */}
                     <View style={styles.securityItem}>
                         <View style={styles.securityRow}>
                             <Shield color="#94A3B8" size={20} />
@@ -366,29 +359,21 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#0F1B2D',
+        paddingTop: 10,
     },
     header: {
-        flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
+        justifyContent: 'center',
         paddingHorizontal: 15,
         paddingVertical: 15,
         borderBottomWidth: 1,
         borderBottomColor: '#1A2942',
     },
-    iconButton: {
-        padding: 7,
-    },
     headerTitle: {
-        position: 'absolute',
-        left: 0,
-        right: 0,
-        textAlign: 'center',
         fontFamily: 'monospace',
         fontSize: 21,
         fontWeight: '600',
         color: 'white',
-        zIndex: 0,
     },
     editButton: {
         flexDirection: 'row',
@@ -570,7 +555,6 @@ const styles = StyleSheet.create({
         fontSize: 15,
         letterSpacing: 2,
     },
-    // New Styles for Private Key Reveal
     revealedKeyContainer: {
         marginTop: 16,
         padding: 12,

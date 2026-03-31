@@ -11,3 +11,7 @@ ganache-cli -h 0.0.0.0 -p 7545 --mnemonic "brand clog two layer thing modify eli
 
 comanda pentru emulator:
 ANDROID_EMU_OPENGL_ENGINE=desktop /opt/android-sdk/emulator/emulator -avd DroidPlay -gpu host -feature -Vulkan
+
+
+comanda pt docker:
+sudo systemctl start docker

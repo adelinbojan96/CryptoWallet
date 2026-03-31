@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Animated, Modal, StyleSheet, TouchableWithoutFeedback } from 'react-native';
+import { View, Text, TouchableOpacity, Animated, Modal, StyleSheet, TouchableWithoutFeedback, Image } from 'react-native';
 import { X } from 'lucide-react-native';
 
 export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentAsset }) {
@@ -19,9 +19,7 @@ export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentA
             ]).start();
         }
     }, [isOpen]);
-
     if (!isOpen) return null;
-
     return (
         <Modal transparent visible={true} onRequestClose={onClose} animationType="none">
             <TouchableWithoutFeedback onPress={onClose}>
@@ -46,9 +44,13 @@ export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentA
                                         >
                                             <View style={styles.assetOptionLeft}>
                                                 <View style={[styles.assetIconSmall, { backgroundColor: asset.color || 'rgba(200, 230, 46, 0.2)' }]}>
-                                                    <Text style={[styles.assetIconText, asset.color ? {color: 'white'} : {}]}>
-                                                        {asset.symbol[0]}
-                                                    </Text>
+                                                    {asset.image ? (
+                                                        <Image source={{ uri: asset.image }} style={styles.coinImage} />
+                                                    ) : (
+                                                        <Text style={[styles.assetIconText, asset.color ? {color: 'white'} : {}]}>
+                                                            {asset.symbol === 'USD' ? '$' : asset.symbol[0]}
+                                                        </Text>
+                                                    )}
                                                 </View>
                                                 <View>
                                                     <Text style={styles.assetOptionSymbol}>{asset.symbol}</Text>
@@ -82,7 +84,8 @@ const styles = StyleSheet.create({
     assetOption: { backgroundColor: 'rgba(42, 59, 85, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     assetOptionSelected: { backgroundColor: 'rgba(200, 230, 46, 0.1)', borderColor: 'rgba(200, 230, 46, 0.5)' },
     assetOptionLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-    assetIconSmall: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+    assetIconSmall: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    coinImage: { width: 45, height: 45, borderRadius: 20 },
     assetIconText: { color: '#C8E62E', fontSize: 18, fontWeight: 'bold' },
     assetOptionSymbol: { color: 'white', fontSize: 16, fontWeight: '600' },
     assetOptionName: { color: '#9ca3af', fontSize: 14, marginTop: 2 },

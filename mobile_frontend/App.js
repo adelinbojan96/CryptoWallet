@@ -1,7 +1,10 @@
 import 'react-native-get-random-values';
-import { StyleSheet } from 'react-native';
+import { StyleSheet, DeviceEventEmitter } from 'react-native';
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { NavigationContainer } from "@react-navigation/native";
+import * as Notifications from 'expo-notifications';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect } from 'react';
 import Login from "./screens/Login";
 import Register from "./screens/Register";
 import HomeDashboard from "./screens/HomeDashboard";
@@ -13,10 +16,89 @@ import Profile from "./screens/Profile";
 import CoinView from "./screens/CoinView";
 import AllAssets from "./components/PortofolioComponents/AllAssets";
 import TransferScreen from "./screens/TransferScreen";
+import { WalletService } from "./components/WalletService";
+
+
+import { TextEncoder, TextDecoder } from 'text-encoding';
+if (typeof global.TextEncoder === 'undefined') {
+    global.TextEncoder = TextEncoder;
+}
+if (typeof global.TextDecoder === 'undefined') {
+    global.TextDecoder = TextDecoder;
+}
+
+Notifications.setNotificationHandler({
+    handleNotification: async () => ({
+        shouldShowAlert: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+    }),
+});
 
 const Stack = createNativeStackNavigator();
 
 export default function App() {
+    useEffect(() => {
+        const processNotificationData = async (data) => {
+            if (data && data.type === "PAYMENT_RECEIVED") {
+                try {
+                    const decryptedPayloadStr = await WalletService.decryptL1Data(data.encrypted_payload);
+                    if (decryptedPayloadStr) {
+                        const payload = JSON.parse(decryptedPayloadStr);
+                        const newNotif = {
+                            id: Date.now().toString(),
+                            type: 'transfer_request',
+                            pending_id: data.pending_id,
+                            amount: payload.amount,
+                            symbol: payload.symbol,
+                            sender_address: data.sender_address,
+                            date: new Date().toLocaleString(),
+                            read: false,
+                            raw_pending_tx: {
+                                pending_id: data.pending_id,
+                                sender_id: data.sender_id,
+                                receiver_id: data.receiver_id,
+                                encrypted_payload: data.encrypted_payload,
+                                sender_address: data.sender_address,
+                                status: "pending"
+                            }
+                        };
+
+                        const keys = await AsyncStorage.getAllKeys();
+                        const userNotifKey = keys.find(k => k.startsWith('notifications_'));
+
+                        if (userNotifKey) {
+                            const saved = await AsyncStorage.getItem(userNotifKey);
+                            const parsed = saved ? JSON.parse(saved) : [];
+                            const exists = parsed.some(n => n.pending_id === data.pending_id);
+
+                            if (!exists) {
+                                const updated = [newNotif, ...parsed];
+                                await AsyncStorage.setItem(userNotifKey, JSON.stringify(updated));
+                                DeviceEventEmitter.emit('REFRESH_NOTIFICATIONS');
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+        };
+
+        const backgroundSubscription = Notifications.addNotificationResponseReceivedListener(async (response) => {
+            const data = response.notification.request.content.data;
+            await processNotificationData(data);
+        });
+
+        const foregroundSubscription = Notifications.addNotificationReceivedListener(async (notification) => {
+            const data = notification.request.content.data;
+            await processNotificationData(data);
+        });
+
+        return () => {
+            backgroundSubscription.remove();
+            foregroundSubscription.remove();
+        };
+    }, []);
+
     return (
         <AuthProvider>
             <NavigationContainer>

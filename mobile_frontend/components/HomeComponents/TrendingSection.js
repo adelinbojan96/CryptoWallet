@@ -97,11 +97,14 @@ const styles = StyleSheet.create({
         paddingHorizontal: 24,
         gap: 16,
     },
+    // ─── CHANGED: transparent loading card ───
     loadingCard: {
         width: 160,
         height: 100,
-        backgroundColor: '#1A2942',
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
         borderRadius: 16,
+        borderWidth: 1,
+        borderColor: 'rgba(42, 59, 85, 0.35)',
         alignItems: 'center',
         justifyContent: 'center',
     },
@@ -111,11 +114,11 @@ const styles = StyleSheet.create({
     },
     card: {
         minWidth: 160,
-        backgroundColor: '#1A2942',
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
         padding: 16,
         borderRadius: 16,
         borderWidth: 1,
-        borderColor: 'rgba(42, 59, 85, 0.5)',
+        borderColor: 'rgba(42, 59, 85, 0.35)',
     },
     cardHeader: {
         flexDirection: 'row',

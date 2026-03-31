@@ -45,7 +45,7 @@ export function AssetsList({ data }) {
         <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Assets Owned</Text>
-                <TouchableOpacity onPress={() => navigation.navigate("AllAssets", {assets})}>
+                <TouchableOpacity onPress={() => navigation.navigate("AllAssets", { assets })}>
                     <Text style={styles.seeAllText}>See All</Text>
                 </TouchableOpacity>
             </View>
@@ -65,10 +65,12 @@ export function AssetsList({ data }) {
                                 anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
                             ]}
                         >
-                            <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent}>
+                            <TouchableOpacity
+                                activeOpacity={0.7}
+                                style={styles.touchableContent}
+                                onPress={() => navigation.navigate('CoinView', { coin: { ...asset, ...liveCoin } })}
+                            >
                                 <View style={styles.leftContent}>
-
-                                    {/* Render Image if found, otherwise fallback to the colored circle */}
                                     {imageUrl ? (
                                         <Image source={{ uri: imageUrl }} style={styles.coinImage} />
                                     ) : (
@@ -79,12 +81,14 @@ export function AssetsList({ data }) {
 
                                     <View>
                                         <Text style={styles.assetName}>{asset.name}</Text>
-                                        <Text style={styles.assetAmount}>{asset.balance_crypto.toFixed(6)} {asset.ticker}</Text>
+                                        <Text style={styles.assetAmount}>
+                                            {(asset.balance_crypto || 0).toFixed(6)} {asset.ticker}
+                                        </Text>
                                     </View>
                                 </View>
                                 <View style={styles.rightContent}>
                                     <Text style={styles.assetValue}>
-                                        ${asset.fiat_value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        ${(asset.fiat_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </Text>
                                 </View>
                             </TouchableOpacity>

@@ -1,5 +1,22 @@
 from django.urls import path
-from .views import LoginView, RegisterView, GatewayVerificationProxy, VerifyEmailView, CheckVerificationStatusView, GoogleAuthView, ZkTradeProxyView, ZkRegisterProxyView, BalanceView, UserMetadataView, UpdateUserView, CurrenciesView, ZkInitiateProxyView, ZkAcceptProxyView, UserInfoProxyView, CurrenciesView
+from .views import (
+    LoginView,
+    RegisterView,
+    GatewayVerificationProxy,
+    VerifyEmailView,
+    CheckVerificationStatusView,
+    GoogleAuthView,
+    ZkTradeProxyView,
+    ZkRegisterProxyView,
+    BalanceView,
+    UserMetadataView,
+    UpdateUserView,
+    CurrenciesView,
+    ZkInitiateProxyView,
+    ZkAcceptProxyView,
+    UserInfoProxyView,
+    MerkleLeavesProxyView
+)
 
 urlpatterns = [
     path('login/', LoginView.as_view()),
@@ -17,4 +34,5 @@ urlpatterns = [
     path('update-user/', UpdateUserView.as_view(), name='update_user'),
     path('currencies/<int:user_id>/', CurrenciesView.as_view(), name='currencies'),
     path('user-info/', UserInfoProxyView.as_view(), name='user_info'),
+    path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves')
 ]

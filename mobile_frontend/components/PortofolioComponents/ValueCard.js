@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { TrendingUp, TrendingDown } from 'lucide-react-native';
+import { usePortfolioStats } from '../../assets/hooks/usePortfolioStats';
 
 export function ValueCard({ data }) {
     if (!data) return null;

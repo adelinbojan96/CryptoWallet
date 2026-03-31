@@ -1,29 +1,23 @@
 import React, {useState, useRef, useContext} from 'react';
 import {
-    View,
-    Text,
-    TextInput,
-    TouchableOpacity,
-    StyleSheet,
-    Dimensions,
-    Animated,
-    KeyboardAvoidingView,
-    Platform,
-    ScrollView,
-    Image,
-    Modal,
-    Alert
+    View, Text, TextInput, TouchableOpacity, StyleSheet, Dimensions,
+    Animated, KeyboardAvoidingView, Platform, ScrollView, Image, Modal, Alert, DeviceEventEmitter
 } from 'react-native';
 import {ArrowDown} from 'lucide-react-native';
 import {LineChart} from 'react-native-chart-kit';
 import { AuthContext } from '../components/AccountDetails';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { WalletService } from '../components/WalletService';
+
+// IMPORT NOU
+import { useWalletBalances } from '../assets/hooks/useWalletBalances';
+
 const screenWidth = Dimensions.get('window').width;
 
 export default function CoinView({route}) {
     const {coin} = route?.params || {};
     const { user } = useContext(AuthContext);
+    const { assets, usdAsset, refreshBalances } = useWalletBalances(user);
+    const targetCrypto = assets.find(a => a.token_id === coin.token_id);
 
     const [isUsdToCoin, setIsUsdToCoin] = useState(true);
     const [topAmount, setTopAmount] = useState('');
@@ -100,43 +94,30 @@ export default function CoinView({route}) {
         setConfirmModalVisible(false);
         setIsTrading(true);
         try {
-            console.log("Fetching encrypted states from server...");
-
-            const usdResp = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${user.id}/`);
-            const usdData = await usdResp.json();
-
-            const currenciesResp = await fetch(`http://100.126.72.9:8088/api/gateway/currencies/${user.id}/`);
-            const currenciesData = await currenciesResp.json();
-
-            const targetCoin = currenciesData.assets?.find(a => a.token_id === coin.token_id);
-            const encCryptoState = targetCoin?.encrypted_state || "";
-
-            let userUsdState = { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
-            if (usdData.encrypted_usd_state) {
-                userUsdState = await WalletService.decryptL1Data(usdData.encrypted_usd_state);
-            }
-
-            let userCryptoState = { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
-            if (encCryptoState) {
-                userCryptoState = await WalletService.decryptL1Data(encCryptoState);
-            }
-
-            console.log("Decrypted USD State:", userUsdState);
-            console.log("Decrypted Crypto State:", userCryptoState);
+            const userUsdState = {
+                balance: usdAsset?.raw_balance || "0",
+                salt: usdAsset?.salt || "0",
+                nonce: usdAsset?.nonce || 0,
+                cost_basis: usdAsset?.cost_basis || "0"
+            };
+            const userCryptoState = {
+                balance: targetCrypto?.raw_balance || "0",
+                salt: targetCrypto?.salt || "0",
+                nonce: targetCrypto?.nonce || 0,
+                cost_basis: targetCrypto?.cost_basis || "0"
+            };
 
             const tradePayload = {
                 action: 'swap',
                 user_id: user.id,
                 usd_amount: parseFloat(topAmount),
-                crypto_slug: coin.id,
+                crypto_slug: coin.id || coin.slug,
                 crypto_token_id: coin.token_id,
                 direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd",
-
                 user_usd_balance: userUsdState.balance,
                 user_usd_salt: userUsdState.salt,
                 user_usd_nonce: userUsdState.nonce,
                 user_usd_cost: userUsdState.cost_basis,
-
                 user_crypto_balance: userCryptoState.balance,
                 user_crypto_salt: userCryptoState.salt,
                 user_crypto_nonce: userCryptoState.nonce,
@@ -145,9 +126,7 @@ export default function CoinView({route}) {
 
             const response = await fetch('http://100.126.72.9:8088/api/gateway/trade/', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
+                headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(tradePayload)
             });
 
@@ -170,6 +149,8 @@ export default function CoinView({route}) {
                 Alert.alert("Success", `Transaction completed successfully!\nTx Hash: ${data.tx_crypto?.substring(0, 10)}...`);
                 setTopAmount('');
                 setBottomAmount('');
+                DeviceEventEmitter.emit('REFRESH_BALANCES');
+                refreshBalances(true);
             } else {
                 if (data.message === "Insufficient funds" || data.message?.includes("Insufficient")) {
                     Alert.alert("Transaction Failed", "You do not have sufficient funds.");
@@ -179,7 +160,6 @@ export default function CoinView({route}) {
             }
         } catch (error) {
             setIsTrading(false);
-            console.error("Trade execution error:", error);
             Alert.alert("Transaction Failed", "Network error or decryption failed. Please try again.");
         }
     };
@@ -195,12 +175,8 @@ export default function CoinView({route}) {
         color: (opacity = 1) => `rgba(212, 255, 0, ${opacity})`,
         labelColor: (opacity = 1) => `rgba(138, 149, 167, ${opacity})`,
         strokeWidth: 2,
-        propsForDots: {
-            r: '0',
-        },
-        propsForBackgroundLines: {
-            strokeWidth: 0,
-        },
+        propsForDots: { r: '0' },
+        propsForBackgroundLines: { strokeWidth: 0 },
         decimalPlaces: currentPrice < 1 ? 4 : 0,
     };
 
@@ -213,10 +189,7 @@ export default function CoinView({route}) {
                 <View style={styles.header}>
                     <View style={styles.coinTitleRow}>
                         {coin?.image ? (
-                            <Image
-                                source={{ uri: coin.image }}
-                                style={styles.coinImage}
-                            />
+                            <Image source={{ uri: coin.image }} style={styles.coinImage} />
                         ) : (
                             <View style={styles.iconContainer}>
                                 <Text style={styles.iconText}>{coinSymbol.charAt(0)}</Text>
@@ -240,10 +213,7 @@ export default function CoinView({route}) {
 
                 <View style={styles.chartContainer}>
                     <LineChart
-                        data={{
-                            labels: chartLabels,
-                            datasets: [{data: chartPrices}]
-                        }}
+                        data={{ labels: chartLabels, datasets: [{data: chartPrices}] }}
                         width={screenWidth - 50}
                         height={160}
                         chartConfig={chartConfig}
@@ -265,6 +235,7 @@ export default function CoinView({route}) {
 
                 <View style={styles.transactionSection}>
                     <View style={styles.inputWrapper}>
+                        <Text style={styles.availableText}>Available: ${usdAsset?.balance?.toFixed(2) || '0.00'}</Text>
                         <TextInput
                             style={styles.input}
                             placeholder='0.00'
@@ -273,25 +244,19 @@ export default function CoinView({route}) {
                             value={topAmount}
                             onChangeText={handleTopChange}
                         />
-                        <Text style={styles.currencyLabel}>
-                            USD
-                        </Text>
+                        <Text style={styles.currencyLabel}>USD</Text>
                     </View>
 
                     <View style={styles.swapButtonContainer}>
                         <TouchableOpacity activeOpacity={0.8} onPress={toggleDirection}>
-                            <Animated.View
-                                style={[
-                                    styles.swapButton,
-                                    {transform: [{rotate: spin}, {scale: scaleAnim}]}
-                                ]}
-                            >
+                            <Animated.View style={[styles.swapButton, {transform: [{rotate: spin}, {scale: scaleAnim}]}]}>
                                 <ArrowDown color="#0f1729" size={24} strokeWidth={3}/>
                             </Animated.View>
                         </TouchableOpacity>
                     </View>
 
                     <View style={styles.inputWrapper}>
+                        <Text style={styles.availableText}>Available: {targetCrypto?.balance?.toFixed(6) || '0'} {coinSymbol}</Text>
                         <TextInput
                             style={styles.input}
                             placeholder='0.00000000'
@@ -300,9 +265,7 @@ export default function CoinView({route}) {
                             value={bottomAmount}
                             onChangeText={handleBottomChange}
                         />
-                        <Text style={styles.currencyLabel}>
-                            {coinSymbol}
-                        </Text>
+                        <Text style={styles.currencyLabel}>{coinSymbol}</Text>
                     </View>
                 </View>
 
@@ -338,17 +301,10 @@ export default function CoinView({route}) {
                         </Text>
 
                         <View style={styles.modalActions}>
-                            <TouchableOpacity
-                                onPress={() => setConfirmModalVisible(false)}
-                                style={styles.noButton}
-                            >
+                            <TouchableOpacity onPress={() => setConfirmModalVisible(false)} style={styles.noButton}>
                                 <Text style={styles.noButtonText}>NO</Text>
                             </TouchableOpacity>
-
-                            <TouchableOpacity
-                                onPress={executeTrade}
-                                style={styles.yesButton}
-                            >
+                            <TouchableOpacity onPress={executeTrade} style={styles.yesButton}>
                                 <Text style={styles.yesButtonText}>YES</Text>
                             </TouchableOpacity>
                         </View>
@@ -363,229 +319,44 @@ export default function CoinView({route}) {
                     <Text style={styles.subText}>This might take a while.</Text>
                 </View>
             )}
-
         </KeyboardAvoidingView>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        backgroundColor: '#0f1729',
-    },
-    scrollContent: {
-        padding: 24,
-        flexGrow: 1,
-        justifyContent: 'center',
-    },
-    header: {
-        marginBottom: 32,
-        marginTop: Platform.OS === 'ios' ? 20 : 0,
-    },
-    coinTitleRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 15,
-    },
-    coinImage: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: '#1a2332',
-        marginRight: 12,
-    },
-    iconContainer: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: '#f97316',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 12,
-    },
-    iconText: {
-        color: '#ffffff',
-        fontSize: 22,
-        fontWeight: 'bold',
-    },
-    coinName: {
-        color: '#ffffff',
-        fontSize: 22,
-        fontWeight: '600',
-    },
-    coinSymbol: {
-        color: '#9ca3af',
-        fontSize: 14,
-    },
-    priceContainer: {
-        marginTop: 20,
-    },
-    currentPrice: {
-        color: '#ffffff',
-        fontSize: 32,
-        fontWeight: 'bold',
-    },
-    priceChange: {
-        fontSize: 15,
-        marginTop: 6,
-    },
-    chartContainer: {
-        backgroundColor: '#1a2332',
-        borderRadius: 16,
-        paddingTop: 16,
-        paddingBottom: 16,
-        paddingLeft: 60,
-        marginBottom: 32,
-        alignItems: 'center',
-        overflow: 'hidden',
-    },
-    chart: {
-        marginVertical: 0,
-        borderRadius: 16,
-        marginLeft: 0,
-        paddingRight: 45,
-    },
-    transactionSection: {
-        marginBottom: 32,
-    },
-    inputWrapper: {
-        justifyContent: 'center',
-    },
-    input: {
-        backgroundColor: '#1a2332',
-        color: '#ffffff',
-        fontSize: 20,
-        paddingHorizontal: 20,
-        paddingRight: 60,
-        paddingVertical: 20,
-        borderRadius: 12,
-    },
-    currencyLabel: {
-        position: 'absolute',
-        right: 20,
-        color: '#9ca3af',
-        fontSize: 14,
-        fontWeight: '500',
-    },
-    swapButtonContainer: {
-        alignItems: 'center',
-        zIndex: 10,
-        marginTop: -16,
-        marginBottom: -16,
-    },
-    swapButton: {
-        width: 48,
-        height: 48,
-        borderRadius: 24,
-        backgroundColor: '#d4ff00',
-        alignItems: 'center',
-        justifyContent: 'center',
-        elevation: 5,
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 2},
-        shadowOpacity: 0.25,
-        shadowRadius: 3.84,
-        borderWidth: 4,
-        borderColor: '#0f1729',
-    },
-    submitButton: {
-        backgroundColor: '#d4ff00',
-        paddingVertical: 18,
-        borderRadius: 12,
-        alignItems: 'center',
-        elevation: 5,
-        shadowColor: '#000',
-        shadowOffset: {width: 0, height: 2},
-        shadowOpacity: 0.25,
-        shadowRadius: 3.84,
-        marginBottom: 20,
-    },
-    submitButtonText: {
-        color: '#0f1729',
-        fontSize: 16,
-        fontWeight: 'bold',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    modalContent: {
-        width: '85%',
-        backgroundColor: '#1a2332',
-        padding: 24,
-        borderRadius: 16,
-        borderWidth: 0.5,
-        borderColor: '#d4ff00',
-    },
-    modalText: {
-        color: '#ffffff',
-        fontSize: 16,
-        lineHeight: 24,
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        textAlign: 'center',
-        marginBottom: 30,
-    },
-    modalActions: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        gap: 15,
-    },
-    noButton: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'transparent',
-        borderWidth: 1,
-        borderColor: '#d4ff00',
-    },
-    noButtonText: {
-        color: '#d4ff00',
-        fontSize: 16,
-        fontWeight: 'bold',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    },
-    yesButton: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#d4ff00',
-    },
-    yesButtonText: {
-        color: '#0f1729',
-        fontSize: 16,
-        fontWeight: 'bold',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    },
-    loadingContainer: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(15, 27, 45, 0.95)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 999
-    },
-    loadingGif: {
-        width: 150,
-        height: 150
-    },
-    loadingText: {
-        marginTop: 20,
-        color: '#C8E62E',
-        fontSize: 18,
-        fontWeight: 'bold',
-        fontFamily: 'monospace'
-    },
-    subText: {
-        color: '#ece5e5',
-        fontSize: 12,
-        marginTop: 10,
-        fontFamily: 'monospace'
-    }
+    container: { flex: 1, backgroundColor: '#0f1729' },
+    scrollContent: { padding: 24, flexGrow: 1, justifyContent: 'center' },
+    header: { marginBottom: 32, marginTop: Platform.OS === 'ios' ? 20 : 0 },
+    coinTitleRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 15 },
+    coinImage: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#1a2332', marginRight: 12 },
+    iconContainer: { width: 50, height: 50, borderRadius: 25, backgroundColor: '#f97316', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+    iconText: { color: '#ffffff', fontSize: 22, fontWeight: 'bold' },
+    coinName: { color: '#ffffff', fontSize: 22, fontWeight: '600' },
+    coinSymbol: { color: '#9ca3af', fontSize: 14 },
+    priceContainer: { marginTop: 20 },
+    currentPrice: { color: '#ffffff', fontSize: 32, fontWeight: 'bold' },
+    priceChange: { fontSize: 15, marginTop: 6 },
+    chartContainer: { backgroundColor: '#1a2332', borderRadius: 16, paddingTop: 16, paddingBottom: 16, paddingLeft: 60, marginBottom: 32, alignItems: 'center', overflow: 'hidden' },
+    chart: { marginVertical: 0, borderRadius: 16, marginLeft: 0, paddingRight: 45 },
+    transactionSection: { marginBottom: 32 },
+    inputWrapper: { justifyContent: 'center', marginBottom: 10 },
+    availableText: { color: '#8A95A7', fontSize: 12, marginBottom: 6, fontWeight: '500' },
+    input: { backgroundColor: '#1a2332', color: '#ffffff', fontSize: 20, paddingHorizontal: 20, paddingRight: 60, paddingVertical: 20, borderRadius: 12 },
+    currencyLabel: { position: 'absolute', right: 20, bottom: 20, color: '#9ca3af', fontSize: 14, fontWeight: '500' },
+    swapButtonContainer: { alignItems: 'center', zIndex: 10, marginTop: -16, marginBottom: -16 },
+    swapButton: { width: 48, height: 48, borderRadius: 24, backgroundColor: '#d4ff00', alignItems: 'center', justifyContent: 'center', elevation: 5, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.25, shadowRadius: 3.84, borderWidth: 4, borderColor: '#0f1729' },
+    submitButton: { backgroundColor: '#d4ff00', paddingVertical: 18, borderRadius: 12, alignItems: 'center', elevation: 5, shadowColor: '#000', shadowOffset: {width: 0, height: 2}, shadowOpacity: 0.25, shadowRadius: 3.84, marginBottom: 20 },
+    submitButtonText: { color: '#0f1729', fontSize: 16, fontWeight: 'bold', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.7)', justifyContent: 'center', alignItems: 'center' },
+    modalContent: { width: '85%', backgroundColor: '#1a2332', padding: 24, borderRadius: 16, borderWidth: 0.5, borderColor: '#d4ff00' },
+    modalText: { color: '#ffffff', fontSize: 16, lineHeight: 24, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', textAlign: 'center', marginBottom: 30 },
+    modalActions: { flexDirection: 'row', justifyContent: 'space-between', gap: 15 },
+    noButton: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: 'transparent', borderWidth: 1, borderColor: '#d4ff00' },
+    noButtonText: { color: '#d4ff00', fontSize: 16, fontWeight: 'bold', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    yesButton: { flex: 1, paddingVertical: 14, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#d4ff00' },
+    yesButtonText: { color: '#0f1729', fontSize: 16, fontWeight: 'bold', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 999 },
+    loadingGif: { width: 150, height: 150 },
+    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
+    subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: 'monospace' }
 });

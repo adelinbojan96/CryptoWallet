@@ -1,22 +1,20 @@
-import React, { useState, useEffect, useContext } from 'react';
+import React, { useState, useEffect, useContext, useRef } from 'react';
 import {
-    View,
-    Text,
-    TouchableOpacity,
-    StyleSheet,
-    Image,
-    Alert,
-    Modal,
-    ScrollView,
-    Platform,
-    DeviceEventEmitter
+    View, Text, TouchableOpacity, StyleSheet, Image, Modal,
+    ScrollView, Platform, TouchableWithoutFeedback, PanResponder,
+    Animated, Dimensions, TextInput
 } from 'react-native';
-import {Bell, User, Trash2, X, CheckCircle2} from 'lucide-react-native';
+import { Bell, User, Trash2, X, CheckCircle2, Search, QrCode } from 'lucide-react-native';
 import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
-import { WalletService } from '../WalletService';
+import { ZkProverWebView } from '../ZKProverWebView';
+
+const SCREEN_HEIGHT = Dimensions.get('window').height;
+const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
+const DISMISS_THRESHOLD = SHEET_HEIGHT * 0.3;
+const DISMISS_VELOCITY = 0.8;
 
 const AVATAR_OPTIONS = [
     { id: 'avatar1', source: require('../../assets/profile_icons/lion.png') },
@@ -25,282 +23,327 @@ const AVATAR_OPTIONS = [
     { id: 'avatar4', source: require('../../assets/profile_icons/boar.png') },
 ];
 
-export function AccountHeader({ username }) {
+export function AccountHeader({ notifications, hasUnread, clearNotifications, markAsRead, executeClaim }) {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
     const [selectedAvatar, setSelectedAvatar] = useState(null);
-
-    const [notifications, setNotifications] = useState([]);
-    const [hasUnreadNotifications, setHasUnreadNotifications] = useState(false);
-
     const [isListModalVisible, setIsListModalVisible] = useState(false);
     const [isConfirmModalVisible, setIsConfirmModalVisible] = useState(false);
-    const [isProcessing, setIsProcessing] = useState(false);
     const [selectedTransfer, setSelectedTransfer] = useState(null);
+
+    const [isSearchActive, setIsSearchActive] = useState(false);
+    const [searchQuery, setSearchQuery] = useState('');
+    const searchAnim = useRef(new Animated.Value(0)).current;
+    const xOpacity = useRef(new Animated.Value(0)).current;
+    const searchInputRef = useRef(null);
+
+    const translateY = useRef(new Animated.Value(SHEET_HEIGHT)).current;
+    const backdropOpacity = useRef(new Animated.Value(0)).current;
+
+    const proverRef = useRef(null);
+
+    const openSearch = () => {
+        setIsSearchActive(true);
+        Animated.parallel([
+            Animated.spring(searchAnim, {
+                toValue: 1,
+                damping: 22,
+                stiffness: 280,
+                mass: 0.8,
+                useNativeDriver: false,
+            }),
+            Animated.timing(xOpacity, {
+                toValue: 1,
+                duration: 200,
+                useNativeDriver: true,
+            })
+        ]).start(() => {
+            searchInputRef.current?.focus();
+        });
+    };
+
+    const closeSearch = () => {
+        searchInputRef.current?.blur();
+        setSearchQuery('');
+
+        Animated.sequence([
+            Animated.timing(xOpacity, {
+                toValue: 0,
+                duration: 100,
+                useNativeDriver: true,
+            }),
+            Animated.spring(searchAnim, {
+                toValue: 0,
+                damping: 22,
+                stiffness: 280,
+                mass: 0.8,
+                useNativeDriver: false,
+            })
+        ]).start(() => {
+            setIsSearchActive(false);
+        });
+    };
+
+    const avatarOpacity = searchAnim.interpolate({
+        inputRange: [0, 0.4],
+        outputRange: [1, 0],
+        extrapolate: 'clamp',
+    });
+
+    const searchLeftPosition = searchAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: [57, 0],
+    });
+
+    const openSheet = () => {
+        setIsListModalVisible(true);
+        translateY.setValue(SHEET_HEIGHT);
+        Animated.parallel([
+            Animated.spring(translateY, {
+                toValue: 0,
+                damping: 20,
+                stiffness: 200,
+                mass: 0.8,
+                useNativeDriver: true,
+            }),
+            Animated.timing(backdropOpacity, {
+                toValue: 0.7,
+                duration: 250,
+                useNativeDriver: true,
+            }),
+        ]).start();
+    };
+
+    const closeSheet = (callback) => {
+        Animated.parallel([
+            Animated.timing(translateY, {
+                toValue: SHEET_HEIGHT,
+                duration: 280,
+                useNativeDriver: true,
+            }),
+            Animated.timing(backdropOpacity, {
+                toValue: 0,
+                duration: 250,
+                useNativeDriver: true,
+            }),
+        ]).start(() => {
+            setIsListModalVisible(false);
+            translateY.setValue(SHEET_HEIGHT);
+            callback?.();
+        });
+    };
+
+    const snapBack = () => {
+        Animated.spring(translateY, {
+            toValue: 0,
+            damping: 18,
+            stiffness: 250,
+            useNativeDriver: true,
+        }).start();
+        Animated.timing(backdropOpacity, {
+            toValue: 0.7,
+            duration: 150,
+            useNativeDriver: true,
+        }).start();
+    };
+
+    const panResponder = useRef(
+        PanResponder.create({
+            onStartShouldSetPanResponder: () => true,
+            onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 5,
+            onPanResponderMove: (_, g) => {
+                const clampedDy = Math.max(0, g.dy);
+                translateY.setValue(clampedDy);
+                const progress = 1 - clampedDy / SHEET_HEIGHT;
+                backdropOpacity.setValue(0.7 * progress);
+            },
+            onPanResponderRelease: (_, g) => {
+                const shouldDismiss =
+                    g.dy > DISMISS_THRESHOLD ||
+                    (g.dy > 20 && g.vy > DISMISS_VELOCITY);
+                if (shouldDismiss) closeSheet();
+                else snapBack();
+            },
+            onPanResponderTerminate: () => snapBack(),
+        })
+    ).current;
 
     useEffect(() => {
         const fetchAvatar = async () => {
-            if (!user || !user.username) return;
+            if (!user?.id) return;
             const cacheKey = `user_avatar_${user.id}`;
             try {
-                const cachedAvatarId = await AsyncStorage.getItem(cacheKey);
-                if (cachedAvatarId) {
-                    const cachedAvatar = AVATAR_OPTIONS.find(a => a.id === cachedAvatarId);
-                    if (cachedAvatar) setSelectedAvatar(cachedAvatar);
-                }
+                const cachedId = await AsyncStorage.getItem(cacheKey);
+                if (cachedId) setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === cachedId));
+
                 const token = await SecureStore.getItemAsync('jwt_token');
-                if (!token) return;
                 const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/`, {
-                    method: 'GET',
-                    headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+                    headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (response.ok) {
                     const data = await response.json();
-                    if (data.avatar_id && data.avatar_id !== cachedAvatarId) {
-                        const newAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
-                        if (newAvatar) {
-                            setSelectedAvatar(newAvatar);
-                            await AsyncStorage.setItem(cacheKey, data.avatar_id);
-                        }
-                    } else if (!data.avatar_id) {
-                        setSelectedAvatar(null);
-                        await AsyncStorage.removeItem(cacheKey);
+                    if (data.avatar_id) {
+                        setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === data.avatar_id));
+                        await AsyncStorage.setItem(cacheKey, data.avatar_id);
                     }
                 }
-            } catch (error) {}
+            } catch (e) {}
         };
-
-        const loadNotifications = async () => {
-            try {
-                const saved = await AsyncStorage.getItem(`notifications_${user?.id}`);
-                if (saved) {
-                    const parsed = JSON.parse(saved);
-                    setNotifications(parsed);
-                    setHasUnreadNotifications(parsed.some(n => !n.read));
-                }
-            } catch (error) {}
-        };
-
-        const unsubscribe = navigation.addListener('focus', () => {
-            fetchAvatar();
-            loadNotifications();
-        });
         fetchAvatar();
-        loadNotifications();
-        return unsubscribe;
-    }, [user, navigation]);
+    }, [user?.id]);
 
-    useEffect(() => {
-        if (!user || !user.id) return;
-
-        console.log(`Connecting WebSocket for user ID: ${user.id}`);
-        const ws = new WebSocket(`ws://100.126.72.9:8010/ws/notifications/${user.id}`);
-
-        ws.onopen = () => console.log("WebSocket Connected successfully!");
-        ws.onerror = (e) => console.log("WebSocket Error:", e.message);
-
-        ws.onmessage = async (event) => {
-            console.log("RAW WS MESSAGE RECEIVED:", event.data);
-            try {
-                const data = JSON.parse(event.data);
-                if (data.type === "PAYMENT_RECEIVED") {
-                    console.log("Attempting to decrypt payload:", data.encrypted_payload);
-
-                    const decryptedPayloadStr = await WalletService.decryptL1Data(data.encrypted_payload);
-                    console.log("Decrypted payload string:", decryptedPayloadStr);
-
-                    if (!decryptedPayloadStr) {
-                        console.error("Decryption returned null! Wrong private key?");
-                        return;
-                    }
-
-                    const payload = JSON.parse(decryptedPayloadStr);
-
-                    const newNotif = {
-                        id: Date.now().toString(),
-                        type: 'transfer_request',
-                        pending_id: data.pending_id,
-                        amount: payload.amount,
-                        symbol: payload.symbol,
-                        sender_address: data.sender_address,
-                        date: new Date().toLocaleString(),
-                        read: false
-                    };
-
-                    setNotifications(prev => {
-                        const updated = [newNotif, ...prev];
-                        AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
-                        return updated;
-                    });
-                    setHasUnreadNotifications(true);
-                }
-            } catch (error) {
-                console.error("Failed to process incoming notification error:", error);
-            }
-        };
-
-        return () => ws.close();
-    }, [user]);
-
-    const openNotificationList = () => {
-        setIsListModalVisible(true);
-        setHasUnreadNotifications(false);
-        const markedRead = notifications.map(n => ({ ...n, read: true }));
-        setNotifications(markedRead);
-        AsyncStorage.setItem(`notifications_${user?.id}`, JSON.stringify(markedRead));
+    const handleOpenActivity = () => {
+        openSheet();
+        markAsRead();
     };
 
-    const clearNotifications = async () => {
-        setNotifications([]);
-        await AsyncStorage.removeItem(`notifications_${user?.id}`);
+    const handleQrPress = () => {
+        console.log("QR Code Pressed");
     };
 
-    const handleNotificationClick = (notif) => {
+    const handleNotifClick = (notif) => {
         if (notif.type === 'transfer_request') {
             setSelectedTransfer(notif);
-            setIsConfirmModalVisible(true);
-        }
-    };
-
-    const executeClaim = async () => {
-        if (!selectedTransfer) return;
-        setIsConfirmModalVisible(false);
-        setIsProcessing(true);
-
-        try {
-            const token = await SecureStore.getItemAsync('jwt_token');
-            const response = await fetch(`http://100.126.72.9:8088/api/gateway/trade/accept/`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
-                body: JSON.stringify({
-                    pending_id: selectedTransfer.pending_id,
-                    decrypted_amount: selectedTransfer.amount
-                })
+            closeSheet(() => {
+                setTimeout(() => setIsConfirmModalVisible(true),
+                    Platform.OS === 'ios' ? 400 : 100);
             });
-
-            const result = await response.json();
-            setIsProcessing(false);
-
-            if (response.ok) {
-                Alert.alert("Success", "Funds added to your Merkle Tree balance!");
-                const updated = notifications.map(n =>
-                    n.id === selectedTransfer.id ? { ...n, type: 'claimed', read: true } : n
-                );
-                setNotifications(updated);
-                await AsyncStorage.setItem(`notifications_${user?.id}`, JSON.stringify(updated));
-                DeviceEventEmitter.emit('REFRESH_BALANCES');
-
-                setSelectedTransfer(null);
-            } else {
-                Alert.alert("Claim Failed", result.message);
-            }
-        } catch (e) {
-            setIsProcessing(false);
-            Alert.alert("Error", "Could not process claim.");
         }
     };
+
+    const handleAccept = async () => {
+        setIsConfirmModalVisible(false);
+        if (!executeClaim) return;
+        const result = await executeClaim(selectedTransfer, proverRef);
+        if (result?.success) setSelectedTransfer(null);
+    };
+
     return (
         <>
             <View style={styles.container}>
-                <View style={styles.userSection}>
-                    <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
-                        <View style={styles.avatarContainer}>
-                            {selectedAvatar ? (
-                                <Image source={selectedAvatar.source} style={{ width: 40, height: 40, borderRadius: 20 }} resizeMode="cover" />
-                            ) : (
-                                <User color="#C8E62E" size={20} />
-                            )}
-                        </View>
-                    </TouchableOpacity>
-                    <View>
-                        <Text style={styles.welcomeText}>Personal</Text>
-                        <Text style={styles.welcomeText}>Account</Text>
-                    </View>
+                <View style={styles.leftSection}>
+                    <Animated.View
+                        style={[styles.avatarWrapper, { opacity: avatarOpacity }]}
+                        pointerEvents={isSearchActive ? 'none' : 'auto'}
+                    >
+                        <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
+                            <View style={styles.avatarContainer}>
+                                {selectedAvatar ? (
+                                    <Image source={selectedAvatar.source} style={{ width: 45, height: 45, borderRadius: 30 }} />
+                                ) : (
+                                    <User color="#C8E62E" size={20} />
+                                )}
+                            </View>
+                        </TouchableOpacity>
+                    </Animated.View>
+
+                    <Animated.View style={[styles.searchBarContainer, { left: searchLeftPosition }]}>
+                        <Search color="#8A95A7" size={15} style={{ marginLeft: 12 }} />
+                        <TextInput
+                            ref={searchInputRef}
+                            style={styles.searchInput}
+                            value={searchQuery}
+                            onChangeText={setSearchQuery}
+                            onFocus={openSearch}
+                            placeholder="Search assets..."
+                            placeholderTextColor="#6b7280"
+                            autoCapitalize="none"
+                            autoCorrect={false}
+                        />
+                        {isSearchActive && (
+                            <Animated.View style={{ opacity: xOpacity }}>
+                                <TouchableOpacity onPress={closeSearch} style={styles.closeSearchButton}>
+                                    <X color="#B0BACA" size={18} />
+                                </TouchableOpacity>
+                            </Animated.View>
+                        )}
+                    </Animated.View>
                 </View>
 
-                <TouchableOpacity style={styles.notificationButton} onPress={openNotificationList}>
-                    <Bell color="white" size={24} />
-                    {hasUnreadNotifications && <View style={styles.notificationBadge} />}
-                </TouchableOpacity>
+                <View style={styles.rightSection}>
+                    <TouchableOpacity style={styles.iconButton} onPress={handleOpenActivity}>
+                        <Bell color="white" size={24} />
+                        {hasUnread && <View style={styles.notificationBadge} />}
+                    </TouchableOpacity>
+                    <TouchableOpacity style={styles.iconButton} onPress={handleQrPress}>
+                        <QrCode color="white" size={24} />
+                    </TouchableOpacity>
+                </View>
             </View>
 
-            <Modal visible={isListModalVisible} transparent animationType="slide">
-                <View style={styles.listModalOverlay}>
-                    <View style={styles.listModalContent}>
-                        <View style={styles.listModalHeader}>
-                            <Text style={styles.listModalTitle}>Activity</Text>
-                            <View style={styles.headerActions}>
-                                <TouchableOpacity onPress={clearNotifications} style={styles.iconButton}>
-                                    <Trash2 color="#EF4444" size={20} />
-                                </TouchableOpacity>
-                                <TouchableOpacity onPress={() => setIsListModalVisible(false)} style={styles.iconButton}>
-                                    <X color="#8A95A7" size={24} />
-                                </TouchableOpacity>
-                            </View>
-                        </View>
+            <Modal visible={isListModalVisible} transparent animationType="none">
+                <TouchableWithoutFeedback onPress={() => closeSheet()}>
+                    <Animated.View style={[styles.listModalOverlay, { opacity: backdropOpacity }]} />
+                </TouchableWithoutFeedback>
 
-                        <ScrollView style={styles.notificationsScroll}>
-                            {notifications.length === 0 ? (
-                                <Text style={styles.emptyText}>No recent activity.</Text>
-                            ) : (
-                                notifications.map(notif => (
-                                    <TouchableOpacity
-                                        key={notif.id}
-                                        style={[
-                                            styles.notificationCard,
-                                            notif.type === 'claimed' && styles.claimedCard
-                                        ]}
-                                        onPress={() => notif.type === 'transfer_request' && handleNotificationClick(notif)}
-                                        disabled={notif.type === 'claimed'}
-                                    >
-                                        <View style={styles.cardHeader}>
-                                            <Text style={[styles.cardTitle, notif.type === 'claimed' && {color: '#8A95A7'}]}>
-                                                {notif.type === 'claimed' ? 'Successfully Claimed' : 'Incoming Transfer'}
-                                            </Text>
-                                            {notif.type === 'claimed' ? (
-                                                <CheckCircle2 color="#C8E62E" size={16} />
-                                            ) : (
-                                                <Text style={styles.cardDate}>{notif.date}</Text>
-                                            )}
-                                        </View>
-                                        <Text style={styles.cardBody}>
-                                            {notif.sender_address.slice(0, 6)}... {notif.type === 'claimed' ? 'received' : 'sent'} <Text style={styles.highlightText}>{notif.amount} {notif.symbol}</Text>
-                                        </Text>
-                                        {notif.type === 'transfer_request' && <Text style={styles.cardInstruction}>Tap to unlock funds</Text>}
-                                    </TouchableOpacity>
-                                ))
-                            )}
-                        </ScrollView>
+                <Animated.View style={[styles.listModalContent, { transform: [{ translateY }] }]}>
+                    <View {...panResponder.panHandlers} style={styles.dragHandleContainer}>
+                        <View style={styles.dragHandle} />
                     </View>
-                </View>
+
+                    <View style={styles.listModalHeader}>
+                        <Text style={styles.listModalTitle}>Activity</Text>
+                        <View style={styles.headerActions}>
+                            <TouchableOpacity onPress={clearNotifications} style={styles.iconButton}>
+                                <Trash2 color="#EF4444" size={20} />
+                            </TouchableOpacity>
+                            <TouchableOpacity onPress={() => closeSheet()} style={styles.iconButton}>
+                                <X color="#8A95A7" size={24} />
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+
+                    <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+                        {notifications.length === 0 ? (
+                            <Text style={styles.emptyText}>No recent activity.</Text>
+                        ) : (
+                            notifications.map(notif => (
+                                <TouchableOpacity
+                                    key={notif.id}
+                                    activeOpacity={0.7}
+                                    style={[styles.notificationCard, notif.type === 'claimed' && styles.claimedCard]}
+                                    onPress={() => handleNotifClick(notif)}
+                                    disabled={notif.type === 'claimed'}
+                                >
+                                    <View style={styles.cardHeader}>
+                                        <Text style={[styles.cardTitle, notif.type === 'claimed' && { color: '#8A95A7' }]}>
+                                            {notif.type === 'claimed' ? 'Successfully Claimed' : 'Incoming Transfer'}
+                                        </Text>
+                                        {notif.type === 'claimed'
+                                            ? <CheckCircle2 color="#C8E62E" size={16} />
+                                            : <Text style={styles.cardDate}>{notif.date}</Text>}
+                                    </View>
+                                    <Text style={styles.cardBody}>
+                                        {notif.sender_address.slice(0, 6)}...{' '}
+                                        {notif.type === 'claimed' ? 'received' : 'sent'}{' '}
+                                        <Text style={styles.highlightText}>{notif.amount} {notif.symbol}</Text>
+                                    </Text>
+                                    {notif.type === 'transfer_request' && (
+                                        <Text style={styles.cardInstruction}>Tap to unlock funds</Text>
+                                    )}
+                                </TouchableOpacity>
+                            ))
+                        )}
+                    </ScrollView>
+                </Animated.View>
             </Modal>
 
             <Modal visible={isConfirmModalVisible} transparent animationType="fade">
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
+                        <Text style={styles.modalTitle}>Incoming Transfer</Text>
                         <Text style={styles.modalText}>
-                            Wallet <Text style={styles.highlightText}>{selectedTransfer?.sender_address.slice(0, 6)}...</Text> wants to send you <Text style={styles.highlightText}>{selectedTransfer?.amount}</Text> {selectedTransfer?.symbol}.
-                            {"\n\n"}Do you accept this transfer?
+                            Wallet{' '}
+                            <Text style={styles.highlightText}>{selectedTransfer?.sender_address.slice(0, 6)}...</Text>
+                            {' '}wants to send you{' '}
+                            <Text style={styles.highlightText}>{selectedTransfer?.amount}</Text>
+                            {' '}{selectedTransfer?.symbol}.{"\n\n"}Do you accept?
                         </Text>
-
                         <View style={styles.modalActions}>
-                            <TouchableOpacity
-                                onPress={() => {
-                                    setIsConfirmModalVisible(false);
-                                    setSelectedTransfer(null);
-                                }}
-                                style={styles.noButton}
-                            >
+                            <TouchableOpacity onPress={() => setIsConfirmModalVisible(false)} style={styles.noButton}>
                                 <Text style={styles.noButtonText}>DECLINE</Text>
                             </TouchableOpacity>
-
-                            <TouchableOpacity
-                                onPress={executeClaim}
-                                style={styles.yesButton}
-                            >
+                            <TouchableOpacity onPress={handleAccept} style={styles.yesButton}>
                                 <Text style={styles.yesButtonText}>ACCEPT</Text>
                             </TouchableOpacity>
                         </View>
@@ -308,13 +351,7 @@ export function AccountHeader({ username }) {
                 </View>
             </Modal>
 
-            {isProcessing && (
-                <View style={styles.loadingContainer}>
-                    <Image source={require("../../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
-                    <Text style={styles.loadingText}>Generating ZK-Proof</Text>
-                    <Text style={styles.subText}>Claiming your funds securely...</Text>
-                </View>
-            )}
+            <ZkProverWebView ref={proverRef} />
         </>
     );
 }
@@ -323,42 +360,61 @@ const styles = StyleSheet.create({
     container: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'space-between',
         paddingHorizontal: 24,
         paddingVertical: 24,
     },
-    userSection: {
+    leftSection: {
+        flex: 1,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
+        height: 45,
+    },
+    avatarWrapper: {
+        position: 'absolute',
+        left: 0,
+        zIndex: 3,
     },
     avatarContainer: {
-        width: 40,
-        height: 40,
+        width: 45,
+        height: 45,
         borderRadius: 20,
-        backgroundColor: '#1A2942',
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: '#2A3B55',
         overflow: 'hidden',
+        borderColor: 'rgba(42, 59, 85, 0.35)',
     },
-    welcomeText: {
-        color: '#8A95A7',
-        fontSize: 12,
+    searchBarContainer: {
+        position: 'absolute',
+        right: 12,
+        top: 0,
+        bottom: 0,
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
+        borderRadius: 22,
+        borderWidth: 1,
+        borderColor: 'rgba(42, 59, 85, 0.35)',
+        flexDirection: 'row',
+        alignItems: 'center',
+        zIndex: 2,
     },
-    nameText: {
+    searchInput: {
+        flex: 1,
         color: 'white',
-        fontWeight: '500',
-        fontSize: 16,
+        fontSize: 14,
+        paddingHorizontal: 8,
+        height: '100%',
     },
-    claimedCard: {
-        borderColor: '#2A3B55',
-        opacity: 0.7,
-        borderStyle: 'dashed',
+    closeSearchButton: {
+        padding: 8,
+        marginRight: 4,
     },
-    notificationButton: {
-        position: 'relative',
+    rightSection: {
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+    },
+    iconButton: {
         padding: 8,
         borderRadius: 999,
     },
@@ -374,18 +430,34 @@ const styles = StyleSheet.create({
         borderColor: '#0F1B2D',
     },
     listModalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.7)',
-        justifyContent: 'flex-end',
+        ...StyleSheet.absoluteFillObject,
+        backgroundColor: 'black',
     },
     listModalContent: {
+        position: 'absolute',
+        bottom: 0,
+        left: 0,
+        right: 0,
         backgroundColor: '#0F1B2D',
-        borderTopLeftRadius: 20,
-        borderTopRightRadius: 20,
-        height: '75%',
-        padding: 24,
+        borderTopLeftRadius: 24,
+        borderTopRightRadius: 24,
+        height: SHEET_HEIGHT,
+        paddingHorizontal: 24,
+        paddingBottom: 24,
         borderTopWidth: 1,
         borderColor: '#2A3B55',
+    },
+    dragHandleContainer: {
+        width: '100%',
+        alignItems: 'center',
+        paddingVertical: 12,
+        marginBottom: 8,
+    },
+    dragHandle: {
+        width: 50,
+        height: 5,
+        backgroundColor: '#2A3B55',
+        borderRadius: 10,
     },
     listModalHeader: {
         flexDirection: 'row',
@@ -401,12 +473,6 @@ const styles = StyleSheet.create({
     headerActions: {
         flexDirection: 'row',
         gap: 16,
-    },
-    iconButton: {
-        padding: 4,
-    },
-    notificationsScroll: {
-        flex: 1,
     },
     emptyText: {
         color: '#8A95A7',
@@ -452,22 +518,36 @@ const styles = StyleSheet.create({
     },
     modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.8)',
+        backgroundColor: 'rgba(0, 0, 0, 0.85)',
         justifyContent: 'center',
         alignItems: 'center',
     },
     modalContent: {
         width: '85%',
-        backgroundColor: '#1A2942',
+        backgroundColor: '#0F1B2D',
         padding: 24,
-        borderRadius: 16,
+        borderRadius: 20,
         borderWidth: 1,
         borderColor: '#C8E62E',
+        elevation: 20,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 10 },
+        shadowOpacity: 0.5,
+        shadowRadius: 10,
+    },
+    modalTitle: {
+        fontSize: 18,
+        fontWeight: 'bold',
+        color: '#C8E62E',
+        marginBottom: 15,
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'Farah',
+        letterSpacing: 1,
+        textAlign: 'center',
     },
     modalText: {
-        color: '#ffffff',
-        fontSize: 16,
-        lineHeight: 24,
+        color: '#ece5e5',
+        fontSize: 14,
+        lineHeight: 22,
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
         textAlign: 'center',
         marginBottom: 30,
@@ -485,10 +565,10 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         backgroundColor: 'transparent',
         borderWidth: 1,
-        borderColor: '#C8E62E',
+        borderColor: '#d4ff00',
     },
     noButtonText: {
-        color: '#C8E62E',
+        color: '#d4ff00',
         fontSize: 16,
         fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
@@ -499,37 +579,12 @@ const styles = StyleSheet.create({
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: '#C8E62E',
+        backgroundColor: '#d4ff00',
     },
     yesButtonText: {
-        color: '#0F1B2D',
+        color: '#0f1729',
         fontSize: 16,
         fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-    },
-    loadingContainer: {
-        position: 'absolute',
-        top: 0, left: 0, right: 0, bottom: 0,
-        backgroundColor: 'rgba(15, 27, 45, 0.95)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 999
-    },
-    loadingGif: {
-        width: 150,
-        height: 150
-    },
-    loadingText: {
-        marginTop: 20,
-        color: '#C8E62E',
-        fontSize: 18,
-        fontWeight: 'bold',
-        fontFamily: 'monospace'
-    },
-    subText: {
-        color: '#ece5e5',
-        fontSize: 12,
-        marginTop: 10,
-        fontFamily: 'monospace'
     }
 });

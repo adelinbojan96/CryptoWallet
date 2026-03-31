@@ -1,11 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const WalletCache = {
-    /**
-     * @param {string} key - Identificator unic (ex: `usd_bal_${userId}` sau `token_${tokenId}`)
-     * @param {string} encryptedHex - String-ul hex primit de la server
-     * @param {function} decryptFn - Referință către WalletService.decryptL1Data
-     */
     getOrDecrypt: async (key, encryptedHex, decryptFn) => {
         if (!encryptedHex) return { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
 
@@ -17,19 +12,34 @@ export const WalletCache = {
             if (savedHash === encryptedHex) {
                 const cachedData = await AsyncStorage.getItem(cacheKey);
                 if (cachedData) {
-                    //console.log(`[Cache Hit] ${key} - Skip decrypting.`);
                     return JSON.parse(cachedData);
                 }
             }
-            //console.log(`[Cache Miss/Update] ${key} - Decrypting...`);
-            const freshData = await decryptFn(encryptedHex);
+
+            const decryptedValue = await decryptFn(encryptedHex);
+
+            let freshData = decryptedValue;
+            if (typeof decryptedValue === 'string') {
+                try {
+                    freshData = JSON.parse(decryptedValue);
+                } catch (e) {
+                    freshData = { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
+                }
+            }
+
             await AsyncStorage.setItem(hashKey, encryptedHex);
             await AsyncStorage.setItem(cacheKey, JSON.stringify(freshData));
 
             return freshData;
         } catch (error) {
-            //console.error(`Cache Error for ${key}:`, error);
             return { balance: "0", salt: "0", nonce: 0, cost_basis: "0" };
         }
+    },
+
+    delete: async (key) => {
+        try {
+            await AsyncStorage.removeItem(`decrypted_data_${key}`);
+            await AsyncStorage.removeItem(`encrypted_hash_${key}`);
+        } catch (e) {}
     }
 };

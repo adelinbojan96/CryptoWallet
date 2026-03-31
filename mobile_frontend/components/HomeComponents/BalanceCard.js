@@ -1,4 +1,4 @@
-import React, {useState, useEffect, useRef, useContext, useCallback} from 'react';
+import React, { useState, useEffect, useRef, useContext, useCallback } from 'react';
 import {
     View, Text, TouchableOpacity, Alert, StyleSheet, Platform, Animated, TouchableWithoutFeedback, ActivityIndicator,
     DeviceEventEmitter
@@ -58,7 +58,16 @@ export function BalanceCard({ username, wallet_address }) {
                         WalletService.decryptL1Data
                     );
 
-                    const stringBalance = String(decryptedState.balance || "0");
+                    let stateObj = decryptedState;
+                    if (typeof decryptedState === 'string') {
+                        try {
+                            stateObj = JSON.parse(decryptedState);
+                        } catch (e) {
+                            stateObj = { balance: "0" };
+                        }
+                    }
+
+                    const stringBalance = String(stateObj.balance || "0");
                     const formattedBalance = formatUnits(stringBalance, 18);
                     setBalance(parseFloat(formattedBalance).toFixed(2));
                 } else {
@@ -71,7 +80,6 @@ export function BalanceCard({ username, wallet_address }) {
             setIsLoading(false);
         }
     }, [user]);
-
     useEffect(() => {
         const subscription = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
             if (showDetails) {
@@ -86,50 +94,45 @@ export function BalanceCard({ username, wallet_address }) {
 
     useEffect(() => {
         let interval;
-        if (showDetails) {
+
+        if (showDetails && user?.id) {
             setTimeLeft(30);
+
             const force = shouldRefreshRef.current;
             fetchBlockchainBalance(force);
             shouldRefreshRef.current = false;
 
             interval = setInterval(() => {
-                setTimeLeft((prevTime) => {
-                    if (prevTime <= 1) {
-                        clearInterval(interval);
+                setTimeLeft((prev) => {
+                    if (prev <= 1) {
                         setShowDetails(false);
                         return 0;
                     }
-                    return prevTime - 1;
+                    return prev - 1;
                 });
             }, 1000);
-        }
-        return () => clearInterval(interval);
-    }, [showDetails, fetchBlockchainBalance]);
-    useEffect(() => {
-        let interval;
-        if (showDetails) {
-            setTimeLeft(30);
-            fetchBlockchainBalance();
-
-            interval = setInterval(() => {
-                setTimeLeft((prevTime) => {
-                    if (prevTime <= 1) {
-                        clearInterval(interval);
-                        setShowDetails(false);
-                        return 0;
-                    }
-                    return prevTime - 1;
-                });
-            }, 1000);
-        }
-        return () => clearInterval(interval);
-    }, [showDetails]);
-
-    useEffect(() => {
-        if (showDetails) {
-            Animated.spring(flipAnimation, { toValue: 180, friction: 8, tension: 10, useNativeDriver: true }).start();
         } else {
-            Animated.spring(flipAnimation, { toValue: 0, friction: 8, tension: 10, useNativeDriver: true }).start();
+            Animated.spring(flipAnimation, {
+                toValue: 0,
+                friction: 8,
+                tension: 10,
+                useNativeDriver: true
+            }).start();
+        }
+
+        return () => {
+            if (interval) clearInterval(interval);
+        };
+    }, [showDetails, user?.id, fetchBlockchainBalance]);
+
+    useEffect(() => {
+        if (showDetails) {
+            Animated.spring(flipAnimation, {
+                toValue: 180,
+                friction: 8,
+                tension: 10,
+                useNativeDriver: true
+            }).start();
         }
     }, [showDetails]);
 
@@ -225,7 +228,7 @@ const styles = StyleSheet.create({
     container: { paddingHorizontal: 24, marginBottom: 32, alignItems: 'center' },
     cardWrapper: { width: '100%', height: 220 },
     cardFace: { width: '100%', height: '100%', position: 'absolute', borderRadius: 24, backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, shadowRadius: 10, elevation: 5 },
-    frontCard: { backgroundColor: '#0e1725', borderWidth: 1.2, borderColor: 'rgba(200, 230, 46, 0.2)', zIndex: 2 },
+    frontCard: { backgroundColor: '#0e1725', borderWidth: 1.2, borderColor: 'rgba(200, 230, 46, 0.07)', zIndex: 2 },
     frontContent: { flex: 1, padding: 24, justifyContent: 'space-between' },
     cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     decorativeChip: { width: 40, height: 25, borderRadius: 6, backgroundColor: 'rgba(200, 230, 46, 0.15)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.3)' },
