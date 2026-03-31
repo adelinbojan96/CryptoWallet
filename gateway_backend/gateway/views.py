@@ -400,12 +400,13 @@ class VerifyEmailView(APIView):
             profile.save()
 
             try:
-                requests.post(f"{ZK_SERVICE_URL}/register/", json={
+                res = requests.post(f"{ZK_SERVICE_URL}/register/", json={
                         "public_key": user_data.get('public_key', ''),
                         "user_id": user.id
                     })
-            except Exception:
-                pass
+                print("ZK REGISTER RESPONSE:", res.text)
+            except Exception as e:
+                print("ZK REGISTER EXCEPTION:", str(e))
 
             return HttpResponse("""
                 <html>
@@ -577,6 +578,16 @@ class MerkleLeavesProxyView(APIView):
     def get(self, request, *args, **kwargs):
         try:
             response = requests.get(f"{ZK_SERVICE_URL}/merkle-leaves/")
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+class ZkGetProofsProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            response = requests.post(f"{ZK_SERVICE_URL}/trade/get-proofs/", json=request.data)
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)

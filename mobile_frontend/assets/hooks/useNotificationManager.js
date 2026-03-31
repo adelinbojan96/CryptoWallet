@@ -6,7 +6,6 @@ import { WalletCache } from '../../components/WalletCache';
 import * as SecureStore from "expo-secure-store";
 import { ethers } from 'ethers';
 import { DeviceEventEmitter, Alert } from 'react-native';
-import { ZkProverService } from "../../components/ZKProverService";
 
 export function useNotificationManager(user) {
     const [notifications, setNotifications] = useState([]);
@@ -42,9 +41,7 @@ export function useNotificationManager(user) {
             forceBinaryWSFrames: true,
             appendMissingNULLonIncoming: true,
 
-            debug: (str) => {
-                //console.log('📡 [STOMP DEBUG]: ' + str);
-            },
+            debug: (str) => {},
             onConnect: () => {
                 console.log(`🟢 [STOMP] Conectat! Ma abonez la /queue/pending_transfers_user_${user.id}`);
 
@@ -78,9 +75,8 @@ export function useNotificationManager(user) {
                         });
                         setHasUnread(true);
                         message.ack();
-                        console.log("✅ [STOMP] Notificare adaugata cu succes in UI!");
                     } catch (error) {
-                        console.error("❌ [STOMP] Eroare la decriptarea mesajului:", error);
+                        console.error("❌ Eroare STOMP:", error);
                     }
                 }, {
                     ack: 'client',
@@ -90,7 +86,7 @@ export function useNotificationManager(user) {
                 });
             },
             onStompError: (frame) => {
-                console.error('❌ [STOMP EROARE]:', frame.headers['message']);
+                console.error('❌ EROARE STOMP:', frame.headers['message']);
             }
         });
 
@@ -115,15 +111,40 @@ export function useNotificationManager(user) {
         if (!selectedTransfer || !user?.id) return null;
         setIsProcessing(true);
 
+        console.log("🚀 [PAS 0] Butonul ACCEPT a fost apasat.");
+
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
+            const sId = parseInt(selectedTransfer.raw_pending_tx.sender_id);
+            const rId = parseInt(user.id);
+            const tId = parseInt(selectedTransfer.decrypted_payload.token_id || 0);
 
-            // 1. Luăm datele la zi de pe server (Adevărul pur)
+            console.log("⏳ [PAS 1] Cerem dovezile Merkle de la Server...");
+            const proofResp = await fetch(`http://100.126.72.9:8088/api/gateway/trade/get-proofs/`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${token}`
+                },
+                body: JSON.stringify({
+                    sender_account_id: (sId * 32) + tId,
+                    receiver_account_id: (rId * 32) + tId,
+                    amount: selectedTransfer.raw_amount,
+                    token_id: tId,
+                    sender_balance: selectedTransfer.raw_pending_tx.sender_current_balance,
+                    sender_salt: selectedTransfer.raw_pending_tx.sender_salt,
+                    sender_nonce: selectedTransfer.raw_pending_tx.sender_nonce
+                })
+            });
+
+            const proofs = await proofResp.json();
+
+            console.log("⏳ [PAS 2] Cerem balanta actuala a receiver-ului...");
             const bResp = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${user.id}/`);
-            let rBal = "0", rSalt = "0", rNonce = 0;
+            const bData = await bResp.json();
 
-            if (bResp.ok) {
-                const bData = await bResp.json();
+            let rBal = "0", rSalt = "0", rNonce = 0;
+            if (bData?.encrypted_usd_state && bData.encrypted_usd_state.length > 10) {
                 const decStr = await WalletService.decryptL1Data(bData.encrypted_usd_state);
                 const state = JSON.parse(decStr);
                 rBal = state.balance || "0";
@@ -131,15 +152,35 @@ export function useNotificationManager(user) {
                 rNonce = parseInt(state.nonce || 0);
             }
 
-            console.log("🚀 Schema de viteză: Trimitem datele la server pentru generare ZK...");
+            console.log("⏳ [PAS 3] Asamblam datele pentru WebView ZK...");
+            const tradeData = {
+                oldRoot: proofs.oldRoot,
+                tokenId: tId,
+                amount: selectedTransfer.raw_amount,
+                senderBal: selectedTransfer.raw_pending_tx.sender_current_balance,
+                senderSalt: selectedTransfer.raw_pending_tx.sender_salt,
+                senderNonce: selectedTransfer.raw_pending_tx.sender_nonce,
+                receiverBal: rBal,
+                receiverSalt: rSalt,
+                receiverNonce: rNonce,
+                senderPathElements: proofs.senderProof,
+                senderPathIndices: proofs.senderIndices,
+                receiverPathElements: proofs.receiverProof,
+                receiverPathIndices: proofs.receiverIndices
+            };
 
-            // 2. Trimitem totul la server. Serverul tău din views.py va face snarkjs prove.
+            console.log("⏳ [PAS 4] Asteptam dovada matematica...");
+            const proverResponse = await proverRef.current.generateProof(tradeData);
+
+            console.log("✅ [PAS 5] DOVADA GATA! Trimitem la Blockchain...");
             const response = await fetch(`http://100.126.72.9:8088/api/gateway/trade/accept/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
                     pending_id: selectedTransfer.pending_id,
-                    pending_tx: selectedTransfer.raw_pending_tx, // conține sender_id, amount, etc.
+                    proof: proverResponse.proof,
+                    publicSignals: proverResponse.publicSignals,
+                    pending_tx: selectedTransfer.raw_pending_tx,
                     decrypted_amount: selectedTransfer.raw_amount,
                     receiver_current_balance: rBal,
                     receiver_salt: rSalt,
@@ -151,24 +192,21 @@ export function useNotificationManager(user) {
             setIsProcessing(false);
 
             if (response.ok) {
-                // Succes! Actualizăm lista locală
                 const updated = notifications.map(n => n.id === selectedTransfer.id ? { ...n, type: 'claimed', read: true } : n);
                 setNotifications(updated);
                 await AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
-
-                // Refresh la balanțele de pe ecranul principal
                 DeviceEventEmitter.emit('REFRESH_BALANCES');
                 return { success: true };
             } else {
-                alert("Eroare Server ZK: " + (result.message || "Eșec la generare"));
+                alert("Eroare Server ZK: " + (result.message || "Esec la verificare"));
                 return { success: false };
             }
         } catch (e) {
-            console.error("Execute claim error:", e);
+            console.error("❌ Execute claim error:", e);
+            alert("Eroare: " + e.message);
             setIsProcessing(false);
             return { success: false };
         }
     };
-
     return { notifications, hasUnread, isProcessing, clearNotifications, markAsRead, executeClaim };
 }

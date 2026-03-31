@@ -145,11 +145,14 @@ def accept_transfer(request):
         r_bal = data.get("receiver_current_balance", "0")
         r_salt = data.get("receiver_salt", "0")
         r_nonce = int(data.get("receiver_nonce", 0))
+
         tx_hash, new_root = execute_transfer(
             s_acc["account_id"], r_acc["account_id"], token_id, amount,
             s_acc.get("public_key"), r_acc.get("public_key"),
             s_bal, s_salt, s_nonce,
-            r_bal, r_salt, r_nonce
+            r_bal, r_salt, r_nonce,
+            client_proof=data.get("proof"),
+            client_public_signals=data.get("publicSignals")
         )
 
         return JsonResponse({
@@ -211,27 +214,29 @@ def build_tree_and_root(leaves):
         current_level = next_level
     return current_level[0]
 
-def submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver):
+def submit_groth16_proof_to_blockchain(proof_name, enc_sender, enc_receiver):
     with open(f"proof_{proof_name}.json", "r") as f:
         proof = json.load(f)
     with open(f"public_{proof_name}.json", "r") as f:
         pub_signals = json.load(f)
 
+    # SnarkJS Groth16 JSON to Solidity Array Formatting
     pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
     pB = [
         [int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])],
         [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]
     ]
     pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
-    pubSignals = [int(x) for x in pub_signals]
+    pub_sigs = [int(x) for x in pub_signals]
 
     chain_id = w3.eth.chain_id
     nonce = w3.eth.get_transaction_count(my_address)
+
     tx = exchange_contract.functions.executePrivateTrade(
         pA,
         pB,
         pC,
-        pubSignals,
+        pub_sigs,
         enc_sender,
         enc_receiver
     ).build_transaction({
@@ -244,22 +249,24 @@ def submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver):
 
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
-    receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
-    return receipt.transactionHash.hex()
+    return tx_hash.hex()
 
 def generate_zk_proof(trade_data, proof_name, enc_sender, enc_receiver):
     with open("input.json", "w") as f:
         json.dump(trade_data, f)
+
     subprocess.run(["node", "trade_js/generate_witness.js", "trade_js/trade.wasm", "input.json", "witness.wtns"], check=True)
-    subprocess.run(["snarkjs", "groth16", "prove", "trade_final.zkey", "witness.wtns", f"proof_{proof_name}.json", f"public_{proof_name}.json"], check=True)
-    tx_hash = submit_proof_to_blockchain(proof_name, enc_sender, enc_receiver)
+    subprocess.run(["snarkjs", "groth16", "prove", "trade_js/trade_final.zkey", "witness.wtns", f"proof_{proof_name}.json", f"public_{proof_name}.json"], check=True)
+
+    tx_hash = submit_groth16_proof_to_blockchain(proof_name, enc_sender, enc_receiver)
     return tx_hash
 
 def execute_transfer(
     sender_account_id, receiver_account_id, token_id, amount,
     sender_public_key, receiver_public_key,
     sender_balance, sender_salt, sender_nonce,
-    receiver_balance, receiver_salt, receiver_nonce
+    receiver_balance, receiver_salt, receiver_nonce,
+    client_proof=None, client_public_signals=None
 ):
     sender_balance_int = int(sender_balance)
 
@@ -321,7 +328,10 @@ def execute_transfer(
     enc_sender = ecies.encrypt(s_pub_clean, bc_s_state_bytes)
     enc_receiver = ecies.encrypt(r_pub_clean, bc_r_state_bytes)
 
-    tx_hash = generate_zk_proof(trade_input, "transfer", enc_sender, enc_receiver)
+    if client_proof and client_public_signals:
+        tx_hash = submit_client_proof_to_blockchain(client_proof, client_public_signals, enc_sender, enc_receiver)
+    else:
+        tx_hash = generate_zk_proof(trade_input, "transfer", enc_sender, enc_receiver)
 
     new_s_enc_state = encrypt_state_asymmetric(new_s_balance, sender_salt, new_s_nonce, sender_public_key)
     new_r_enc_state = encrypt_state_asymmetric(new_r_balance, receiver_salt, new_r_nonce, receiver_public_key)
@@ -360,19 +370,20 @@ def register_user(request):
 
         new_user_id = int(user_id)
 
-        empty_accounts = list(db.accounts.find({"user_id": -1}).sort("account_id", 1).limit(31))
-
-        if len(empty_accounts) < 31:
+        first_empty = db.accounts.find_one({"user_id": -1, "account_id": {"$mod": [32, 0]}})
+        if not first_empty:
             return JsonResponse({"status": "error", "message": "Merkle Tree is full!"}, status=400)
 
+        start_id = first_empty["account_id"]
         empty_user_state_hex = encrypt_state_asymmetric("0", "0", 0, user_public_key)
 
-        for i, acc in enumerate(empty_accounts):
+        for i in range(32):
+            acc_id = start_id + i
             token_id = i
             new_comm = get_commitment(token_id, "0", "0", 0)
 
             db.accounts.update_one(
-                {"_id": acc["_id"]},
+                {"account_id": acc_id},
                 {"$set": {
                     "user_id": new_user_id,
                     "public_key": user_public_key,
@@ -382,7 +393,7 @@ def register_user(request):
                 }}
             )
 
-        user_usd_acc = db.accounts.find_one({"user_id": new_user_id, "token_id": 0})
+        user_usd_acc = db.accounts.find_one({"account_id": start_id})
         pool_usd_acc = db.accounts.find_one({"user_id": 0, "token_id": 0})
         pool_state = decrypt_pool_state(pool_usd_acc.get("encrypted_state", ""))
         bonus_amount = 500 * (10**18)
@@ -427,6 +438,7 @@ def register_user(request):
             "new_root": new_root
         })
     except Exception as e:
+        traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
 @csrf_exempt
@@ -690,3 +702,77 @@ def get_merkle_leaves(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+def get_merkle_proof_for_index(index):
+    accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
+    zero_comm = get_commitment(0, 0, 0, 0)
+    leaves = [zero_comm] * 256
+    for acc in accounts_cursor:
+        leaves[acc["account_id"]] = acc["commitment"]
+
+    proof, indices = get_merkle_proof(leaves, index)
+    root = build_tree_and_root(leaves)
+    return [str(x) for x in proof], [str(x) for x in indices], str(root)
+
+@csrf_exempt
+def get_transfer_proofs(request):
+    data = json.loads(request.body)
+    s_idx = int(data['sender_account_id'])
+    r_idx = int(data['receiver_account_id'])
+    amount = int(data['amount'])
+    token_id = int(data.get('token_id', 0))
+    sender_balance = int(data['sender_balance'])
+    sender_salt = data['sender_salt']
+    sender_nonce = int(data['sender_nonce'])
+
+    accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
+    zero_comm = get_commitment(0, 0, 0, 0)
+    leaves = [zero_comm] * 256
+    for acc in accounts_cursor:
+        leaves[acc["account_id"]] = acc["commitment"]
+
+    s_proof, s_indices = get_merkle_proof(leaves, s_idx)
+    root = build_tree_and_root(leaves)
+
+    new_s_balance = sender_balance - amount
+    new_s_nonce = sender_nonce + 1
+    new_s_comm = get_commitment(token_id, new_s_balance, sender_salt, new_s_nonce)
+
+    mid_leaves = leaves.copy()
+    mid_leaves[s_idx] = new_s_comm
+
+    r_proof, r_indices = get_merkle_proof(mid_leaves, r_idx)
+
+    return JsonResponse({
+        "oldRoot": str(root),
+        "senderProof": [str(x) for x in s_proof],
+        "senderIndices": [str(x) for x in s_indices],
+        "receiverProof": [str(x) for x in r_proof],
+        "receiverIndices": [str(x) for x in r_indices]
+    })
+
+def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiver):
+    pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
+    pB = [
+        [int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])],
+        [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]
+    ]
+    pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
+    pub_sigs = [int(x) for x in pub_signals]
+
+    chain_id = w3.eth.chain_id
+    nonce = w3.eth.get_transaction_count(my_address)
+
+    tx = exchange_contract.functions.executePrivateTrade(
+        pA, pB, pC, pub_sigs, enc_sender, enc_receiver
+    ).build_transaction({
+        "chainId": chain_id,
+        "gasPrice": w3.eth.gas_price,
+        "gas": 3000000,
+        "from": my_address,
+        "nonce": nonce
+    })
+
+    signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
+    tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
+    return tx_hash.hex()

@@ -63,8 +63,11 @@ template PedersenCommitment() {
     n2b_salt.in <== salt;
 
     component ped = Pedersen(256);
+
     for (var i = 0; i < 128; i++) {
         ped.in[i] <== n2b_bal.out[i];
+    }
+    for (var i = 0; i < 128; i++) {
         ped.in[i + 128] <== n2b_salt.out[i];
     }
 

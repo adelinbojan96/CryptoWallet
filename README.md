@@ -15,3 +15,4 @@ ANDROID_EMU_OPENGL_ENGINE=desktop /opt/android-sdk/emulator/emulator -avd DroidP
 
 comanda pt docker:
 sudo systemctl start docker
+docker compose up --build

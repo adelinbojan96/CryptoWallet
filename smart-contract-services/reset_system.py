@@ -13,7 +13,6 @@ import redis
 
 load_dotenv()
 
-# --- CONFIGURATION ---
 client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
 
@@ -23,7 +22,6 @@ private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
 contract_address = os.environ.get("EXCHANGE_ADDRESS")
 
-# Use Redis to clear old price/session data
 r_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0)
 
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
@@ -41,7 +39,6 @@ def encrypt_state_asymmetric(balance, salt, nonce, user_public_key, cost_basis="
     encrypted_bytes = ecies.encrypt(clean_pub_key, state_json)
     return encrypted_bytes.hex()
 
-# --- ABI LOADING ---
 base_dir = os.path.dirname(os.path.abspath(__file__))
 abi_path = os.path.join(base_dir, "ZkPrivacyExchange_abi.json")
 with open(abi_path, "r") as f:
@@ -60,38 +57,26 @@ def hash_nodes(l, r):
     hash_proc.stdin.flush()
     return hash_proc.stdout.readline().strip()
 
-# --- 1. RESET POSTGRESQL ---
-print("Resetting PostgreSQL (Users and Profiles)...")
 try:
     conn = psycopg2.connect(os.environ.get("SUPABASE_DB_URL"))
     conn.autocommit = True
     with conn.cursor() as cursor:
-        # CASCADE ensures UserProfile is also cleared
         cursor.execute("TRUNCATE TABLE auth_user RESTART IDENTITY CASCADE;")
     conn.close()
-    print("PostgreSQL cleaned. Next User ID: 1.")
 except Exception as e:
-    print(f"Error resetting PostgreSQL: {e}")
+    pass
 
-# --- 2. RESET REDIS ---
-print("Flushing Redis Cache...")
 try:
     r_client.flushall()
-    print("Redis cleared.")
 except Exception as e:
-    print(f"Redis error: {e}")
+    pass
 
-# --- 3. PURGE RABBITMQ ---
-print("Purging RabbitMQ Queues (Clearing old notifications)...")
 try:
     rabbitmq_host = os.getenv("RABBITMQ_HOST", "rabbitmq")
     params = pika.ConnectionParameters(host=rabbitmq_host)
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
 
-    # We delete all user queues to ensure no "ghost" notifications remain
-    # The app will recreate them automatically on next login
-    # You can list specifically or just delete the ones you know
     for i in range(1, 100):
         try:
             channel.queue_delete(queue=f"pending_transfers_user_{i}")
@@ -99,67 +84,68 @@ try:
             pass
 
     connection.close()
-    print("RabbitMQ cleaned.")
 except Exception as e:
-    print(f"RabbitMQ error: {e}")
+    pass
 
-# --- 4. RESET MONGODB & REBUILD MERKLE TREE ---
-print("Rebuilding Merkle Tree in MongoDB...")
 db.accounts.delete_many({})
 db.merkle_tree.delete_many({})
 db.transactions.delete_many({})
+db.user_roots.delete_many({})
 
-leaves = []
 pool_balance = str(1000000 * (10**18))
+user_roots = []
 
-for i in range(256):
-    if i < 31:
-        t_id = i
-        bal = pool_balance
-        comm = get_commitment(t_id, bal, "0", 0)
+for user_id in range(8):
+    user_leaves = []
+
+    for token_id in range(32):
+        acc_id = (user_id * 32) + token_id
+
+        if user_id == 0 and token_id < 31:
+            bal = pool_balance
+            u_id = 0
+        else:
+            bal = "0"
+            u_id = -1
+
+        comm = get_commitment(token_id, bal, "0", 0)
         enc_state = encrypt_state_asymmetric(bal, "0", 0, pool_public_key, "0")
 
         acc = {
-            "account_id": i,
-            "user_id": 0,
-            "token_id": t_id,
+            "account_id": acc_id,
+            "user_id": u_id,
+            "token_id": token_id,
             "public_key": pool_public_key,
             "commitment": comm,
             "encrypted_state": enc_state
         }
-    else:
-        # Match the 31-token block logic
-        t_id = i % 31
-        comm = get_commitment(t_id, "0", "0", 0)
-        enc_state = encrypt_state_asymmetric("0", "0", 0, pool_public_key, "0")
-        acc = {
-            "account_id": i,
-            "user_id": -1,
-            "token_id": t_id,
-            "public_key": pool_public_key,
-            "commitment": comm,
-            "encrypted_state": enc_state
-        }
+        db.accounts.insert_one(acc)
+        user_leaves.append(comm)
 
-    db.accounts.insert_one(acc)
-    leaves.append(comm)
+    current_level = user_leaves.copy()
+    for _ in range(5):
+        next_level = []
+        for i in range(0, len(current_level), 2):
+            next_level.append(hash_nodes(current_level[i], current_level[i+1]))
+        current_level = next_level
 
-# Calculate Root
-current_level = leaves.copy()
-for _ in range(8):
+    user_root = current_level[0]
+    user_roots.append(user_root)
+    db.user_roots.insert_one({"user_id": user_id, "root": user_root})
+
+current_level = user_roots.copy()
+for _ in range(3):
     next_level = []
     for i in range(0, len(current_level), 2):
         next_level.append(hash_nodes(current_level[i], current_level[i+1]))
     current_level = next_level
 
-new_root = current_level[0]
-db.merkle_tree.insert_one({"root": new_root})
+global_root = current_level[0]
+db.merkle_tree.insert_one({"root": global_root})
 
-# --- 5. INITIALIZE SMART CONTRACT ---
-print(f"Updating Smart Contract State with Root: {new_root}")
 try:
     nonce = w3.eth.get_transaction_count(my_address)
-    tx = exchange_contract.functions.initializeState(int(new_root)).build_transaction({
+    tx = exchange_contract.functions.initializeState(int(global_root)).build_transaction({
         "chainId": chain_id,
         "gasPrice": w3.eth.gas_price,
         "gas": 3000000,
@@ -169,9 +155,7 @@ try:
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
     w3.eth.wait_for_transaction_receipt(tx_hash)
-    print("Smart Contract sync successful.")
 except Exception as e:
-    print(f"Smart Contract error: {e}")
+    pass
 
-print(f"System fully reset. Ready for clean testing!")
 hash_proc.terminate()

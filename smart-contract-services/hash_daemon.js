@@ -4,8 +4,6 @@ const readline = require("readline");
 async function main() {
     const poseidon = await buildPoseidon();
     const babyJub = await buildBabyjub();
-
-    // ATENTIE: Folosim pedersenHash, dar ii dam un buffer foarte specific
     const pedersen = await buildPedersenHash();
 
     const rl = readline.createInterface({
@@ -24,16 +22,10 @@ async function main() {
                 const salt = BigInt(parts[3]);
                 const nonce = BigInt(parts[4]);
 
-                // 1. Convertim la siruri binare exact ca Num2Bits din Circom (Little Endian)
-                // Asta asigura ca bitul 0 din JS este bitul 0 din Circom.
                 const balBits = toLittleEndianBits(balance, 128);
                 const saltBits = toLittleEndianBits(salt, 128);
 
-                // 2. Combinam exact cum face bucla din Circom: ped.in[i] si ped.in[i+128]
                 const combinedBits = [...balBits, ...saltBits];
-
-                // 3. Convertim sirul de 256 de biti in 32 de bytes pentru circomlibjs
-                // circomlibjs se asteapta ca fiecare byte sa reprezinte 8 biti, in ordine
                 const msgBuffer = packBitsToBytes(combinedBits);
 
                 const pBuffer = pedersen.hash(msgBuffer);
@@ -56,7 +48,6 @@ async function main() {
     });
 }
 
-// Recreeaza Num2Bits din Circom
 function toLittleEndianBits(num, length) {
     let bits = [];
     let n = BigInt(num);
@@ -67,9 +58,8 @@ function toLittleEndianBits(num, length) {
     return bits;
 }
 
-// Impacheteaza 256 de biti inapoi in 32 de bytes pentru pedersen.hash
 function packBitsToBytes(bits) {
-    let bytes = new Uint8Array(bits.length / 8);
+    let bytes = new Uint8Array(Math.ceil(bits.length / 8));
     for (let i = 0; i < bytes.length; i++) {
         let b = 0;
         for (let j = 0; j < 8; j++) {

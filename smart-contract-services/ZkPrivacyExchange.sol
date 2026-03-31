@@ -1,7 +1,12 @@
 pragma solidity ^0.8.0;
 
 interface IVerifier {
-    function verifyProof(uint[2] calldata _pA, uint[2][2] calldata _pB, uint[2] calldata _pC, uint[7] calldata _pubSignals) external view returns (bool);
+    function verifyProof(
+        uint[2] calldata _pA,
+        uint[2][2] calldata _pB,
+        uint[2] calldata _pC,
+        uint[7] calldata _pubSignals
+    ) external view returns (bool);
 }
 
 contract ZkPrivacyExchange {
@@ -34,8 +39,8 @@ contract ZkPrivacyExchange {
         bytes calldata encryptedSenderData,
         bytes calldata encryptedReceiverData
     ) external {
-        require(verifier.verifyProof(_pA, _pB, _pC, pubSignals));
-        require(pubSignals[5] == stateRoot);
+        require(verifier.verifyProof(_pA, _pB, _pC, pubSignals), "Invalid Groth16 proof");
+        require(pubSignals[5] == stateRoot, "Root mismatch");
 
         uint256 newRoot = pubSignals[0];
         uint256 senderId = pubSignals[1];
