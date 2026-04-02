@@ -42,6 +42,7 @@ export default function TransferScreen() {
     const shieldScale = useRef(new Animated.Value(0)).current;
     const spinAnim = useRef(new Animated.Value(0)).current;
     const { handleScroll } = useScrollHandler();
+
     useEffect(() => {
         if (availableAssets.length > 0 && !selectedAsset) {
             setSelectedAsset(availableAssets[0]);
@@ -106,7 +107,7 @@ export default function TransferScreen() {
                 weiAmount = parseUnits(amount || "0", 18).toString();
             }
 
-            const userReq = await fetch(`{process.env.GATEWAY_URL}/user-info/?address=${recipientAddress}`, {
+            const userReq = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/user-info/?address=${recipientAddress}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
 
@@ -117,7 +118,14 @@ export default function TransferScreen() {
             }
 
             const userData = await userReq.json();
-            const payloadToEncrypt = JSON.stringify({ amount: weiAmount, symbol: selectedAsset.symbol });
+            
+            // Aici e cheia: bagam sender_pub_key in seiful care merge la destinatar
+            const payloadToEncrypt = JSON.stringify({ 
+                amount: weiAmount, 
+                symbol: selectedAsset.symbol,
+                token_id: selectedAsset.token_id,
+                sender_pub_key: user.public_key || user.publicKey // Ne asiguram ca luam variabila buna
+            });
             const encryptedVault = await WalletService.encryptDataForAddress(payloadToEncrypt, userData.public_key);
 
             const payload = {
@@ -128,10 +136,11 @@ export default function TransferScreen() {
                 sender_current_balance: selectedAsset.raw_balance || "0",
                 sender_salt: selectedAsset.salt || "0",
                 sender_nonce: selectedAsset.nonce || 0,
-                sender_cost: selectedAsset.cost_basis || "0"
+                sender_cost: selectedAsset.cost_basis || "0",
+                sender_public_key: user.public_key || user.publicKey // O trimitem si in clar catre backend pentru orice eventualitate
             };
 
-            const response = await fetch(`${process.env.GATEWAY_URL}/trade/initiate/`, {
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/initiate/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify(payload)
@@ -161,11 +170,6 @@ export default function TransferScreen() {
     const parsedAmount = parseFloat(amount || "0");
     const usdValue = selectedAsset ? (parsedAmount * selectedAsset.usdRate) : 0;
     const canTransfer = recipientAddress.length > 0 && parsedAmount > 0 && selectedAsset && parsedAmount <= selectedAsset.balance && isVerified;
-
-    const spinRotate = spinAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '360deg']
-    });
 
     if (isLoadingAssets) {
         return (
@@ -202,8 +206,6 @@ export default function TransferScreen() {
                     <BackgroundOrbs />
                 </View>
 
-                <AccountHeader />
-
                 <ScrollView
                     contentContainerStyle={styles.scrollContent}
                     keyboardShouldPersistTaps="handled"
@@ -211,6 +213,8 @@ export default function TransferScreen() {
                     onScroll={handleScroll}
                     scrollEventThrottle={16}
                 >
+                    <AccountHeader />
+
                     <View style={styles.header}>
                         <Text style={styles.subtitle}>Transfer with zero-knowledge privacy</Text>
                     </View>
@@ -350,7 +354,7 @@ const styles = StyleSheet.create({
     safeArea: { flex: 1, backgroundColor: '#0F1B2D' },
     container: { flex: 1 },
     scrollContent: { flexGrow: 1, padding: 20, paddingTop: 10 },
-    header: { marginBottom: 27 },
+    header: { marginBottom: 27, marginTop: 10 },
     subtitle: { color: '#9ca3af', fontSize: 14 },
     section: { marginBottom: 20 },
     label: { color: '#d1d5db', fontSize: 12, fontWeight: '500', marginBottom: 10 },

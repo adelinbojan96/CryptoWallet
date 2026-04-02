@@ -31,7 +31,7 @@ export function useNotificationManager(user) {
         loadNotifications();
 
         const stompClient = new Client({
-            brokerURL: 'ws://100.126.72.9:15674/ws',
+            brokerURL: process.env.EXPO_PUBLIC_STOMP_URL || 'ws://100.126.72.9:15674/ws',
             connectHeaders: {
                 login: 'guest',
                 passcode: 'guest',
@@ -63,7 +63,7 @@ export function useNotificationManager(user) {
                             date: new Date().toLocaleString(),
                             read: false,
                             raw_pending_tx: data,
-                            decrypted_payload: payload
+                            decrypted_payload: payload 
                         };
 
                         setNotifications(prev => {
@@ -117,8 +117,14 @@ export function useNotificationManager(user) {
 
             const sId = parseInt(selectedTransfer.raw_pending_tx.sender_id);
             const rId = parseInt(user.id);
-            const tId = parseInt(selectedTransfer.decrypted_payload.token_id || 0);
+
+            const tId = parseInt(selectedTransfer.decrypted_payload?.token_id ?? selectedTransfer.raw_pending_tx?.token_id ?? 0);
+            const senderPubKey = selectedTransfer.decrypted_payload?.sender_pub_key || selectedTransfer.raw_pending_tx?.sender_public_key;
             const amountWei = selectedTransfer.raw_amount;
+
+            if (!senderPubKey) {
+                throw new Error("Pachetul de transfer este invalid: lipseste cheia publica a expeditorului.");
+            }
 
             const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
                 method: 'POST',
@@ -134,38 +140,56 @@ export function useNotificationManager(user) {
                 })
             });
             const proofs = await proofResp.json();
-            
-            // receiver balance decryption
-            const bResp = await fetch(`${GATEWAY_URL}/wallet/balance/${user.id}/`);
-            const bData = await bResp.json();
-
+        
             let rBal = "0", rSalt = "0", rNonce = 0;
-            if (bData?.encrypted_usd_state && bData.encrypted_usd_state.length > 10) {
-                const decStr = await WalletService.decryptL1Data(bData.encrypted_usd_state);
-                const state = JSON.parse(decStr);
-                rBal = state.balance || "0";
-                rSalt = state.salt || "0";
-                rNonce = parseInt(state.nonce || 0);
+
+            if (tId === 0) {
+                const bResp = await fetch(`${GATEWAY_URL}/wallet/balance/${user.id}/`);
+                if (bResp.ok) {
+                    const bData = await bResp.json();
+                    if (bData?.encrypted_usd_state && bData.encrypted_usd_state.length > 10) {
+                        const decStr = await WalletService.decryptL1Data(bData.encrypted_usd_state);
+                        const state = JSON.parse(decStr);
+                        rBal = state.balance || "0";
+                        rSalt = state.salt || "0";
+                        rNonce = parseInt(state.nonce || 0);
+                    }
+                }
+            } else {
+                const cResp = await fetch(`${GATEWAY_URL}/currencies/${user.id}/`);
+                if (cResp.ok) {
+                    const cData = await cResp.json();
+                    if (cData.status === "success") {
+                        const asset = cData.assets.find(a => a.token_id === tId);
+                        if (asset && asset.encrypted_state && asset.encrypted_state.length > 10) {
+                            const decStr = await WalletService.decryptL1Data(asset.encrypted_state);
+                            const state = JSON.parse(decStr);
+                            rBal = state.balance || "0";
+                            rSalt = state.salt || "0";
+                            rNonce = parseInt(state.nonce || 0);
+                        }
+                    }
+                }
             }
 
             const zkpReq = await fetch(FASTAPI_URL, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
-                    oldRoot: proofs.oldRoot,
-                    tokenId: tId.toString(),
-                    amount: amountWei,
+                    oldRoot: String(proofs.oldRoot),
+                    tokenId: String(tId),
+                    amount: String(amountWei),
                     fee: "0",
-                    senderBalance: selectedTransfer.raw_pending_tx.sender_current_balance,
-                    receiverBalance: rBal,
-                    senderNonce: selectedTransfer.raw_pending_tx.sender_nonce,
-                    receiverNonce: rNonce.toString(),
-                    senderSalt: selectedTransfer.raw_pending_tx.sender_salt,
-                    receiverSalt: rSalt,
-                    senderPathElements: proofs.senderProof,
-                    senderPathIndices: proofs.senderIndices,
-                    receiverPathElements: proofs.receiverProof,
-                    receiverPathIndices: proofs.receiverIndices
+                    senderBalance: String(selectedTransfer.raw_pending_tx.sender_current_balance || "0"),
+                    receiverBalance: String(rBal || "0"),
+                    senderNonce: String(selectedTransfer.raw_pending_tx.sender_nonce || "0"),
+                    receiverNonce: String(rNonce || "0"),
+                    senderSalt: String(selectedTransfer.raw_pending_tx.sender_salt || "0"),
+                    receiverSalt: String(rSalt || "0"),
+                    senderPathElements: proofs.senderProof.map(String),
+                    senderPathIndices: proofs.senderIndices.map(String),
+                    receiverPathElements: proofs.receiverProof.map(String),
+                    receiverPathIndices: proofs.receiverIndices.map(String)
                 })
             });
             const zkpRes = await zkpReq.json();
@@ -174,14 +198,18 @@ export function useNotificationManager(user) {
             const newSenderBalance = (BigInt(selectedTransfer.raw_pending_tx.sender_current_balance) - BigInt(amountWei)).toString();
             const newReceiverBalance = (BigInt(rBal) + BigInt(amountWei)).toString();
 
+            const myPubKey = user.public_key || user.publicKey;
+            if (!myPubKey) throw new Error("Lipseste cheia ta publica din profil.");
+
+            // Criptam soldurile modificate
             const encSender = await WalletService.encryptDataForAddress(
                 JSON.stringify({ balance: newSenderBalance, salt: selectedTransfer.raw_pending_tx.sender_salt, nonce: parseInt(selectedTransfer.raw_pending_tx.sender_nonce) + 1 }),
-                selectedTransfer.raw_pending_tx.sender_public_key // ASIGURA-TE CA AI ADAUGAT SENDER_PUBLIC_KEY in initiate_transfer!
+                senderPubKey
             );
 
             const encReceiver = await WalletService.encryptDataForAddress(
                 JSON.stringify({ balance: newReceiverBalance, salt: rSalt, nonce: rNonce + 1 }),
-                user.public_key
+                myPubKey
             );
 
             const response = await fetch(`${GATEWAY_URL}/trade/accept/`, {
