@@ -119,12 +119,14 @@ export default function TransferScreen() {
 
             const userData = await userReq.json();
             
-            // Aici e cheia: bagam sender_pub_key in seiful care merge la destinatar
             const payloadToEncrypt = JSON.stringify({ 
                 amount: weiAmount, 
                 symbol: selectedAsset.symbol,
                 token_id: selectedAsset.token_id,
-                sender_pub_key: user.public_key || user.publicKey // Ne asiguram ca luam variabila buna
+                sender_pub_key: user.public_key || user.publicKey,
+                sender_balance: selectedAsset.raw_balance || "0",
+                sender_salt: selectedAsset.salt || "0",
+                sender_nonce: selectedAsset.nonce || 0
             });
             const encryptedVault = await WalletService.encryptDataForAddress(payloadToEncrypt, userData.public_key);
 
@@ -132,12 +134,7 @@ export default function TransferScreen() {
                 recipient_address: recipientAddress,
                 encrypted_payload: encryptedVault,
                 token_id: selectedAsset.token_id,
-                amount: weiAmount,
-                sender_current_balance: selectedAsset.raw_balance || "0",
-                sender_salt: selectedAsset.salt || "0",
-                sender_nonce: selectedAsset.nonce || 0,
-                sender_cost: selectedAsset.cost_basis || "0",
-                sender_public_key: user.public_key || user.publicKey // O trimitem si in clar catre backend pentru orice eventualitate
+                sender_public_key: user.public_key || user.publicKey 
             };
 
             const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/initiate/`, {

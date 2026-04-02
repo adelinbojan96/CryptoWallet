@@ -42,10 +42,10 @@ export function useNotificationManager(user) {
 
             debug: (str) => {},
             onConnect: () => {
-                console.log(`🟢 [STOMP] Conectat! Ma abonez la /queue/pending_transfers_user_${user.id}`);
+                //console.log(`🟢 [STOMP] Conectat! Ma abonez la /queue/pending_transfers_user_${user.id}`);
 
                 stompClient.subscribe(`/queue/pending_transfers_user_${user.id}`, async (message) => {
-                    console.log("📥 [STOMP] MESAJ NOU PRIMIT IN QUEUE!");
+                    //console.log("📥 [STOMP] MESAJ NOU PRIMIT IN QUEUE!");
                     try {
                         const data = JSON.parse(message.body);
                         const decrypted = await WalletService.decryptL1Data(data.encrypted_payload);
@@ -126,6 +126,11 @@ export function useNotificationManager(user) {
                 throw new Error("Pachetul de transfer este invalid: lipseste cheia publica a expeditorului.");
             }
 
+            // EXTRAGERE DIN SEIF (sau fallback la datele vechi daca notificarea e de dinainte de update)
+            const senderBalance = selectedTransfer.decrypted_payload?.sender_balance || selectedTransfer.raw_pending_tx?.sender_current_balance || "0";
+            const senderSalt = selectedTransfer.decrypted_payload?.sender_salt || selectedTransfer.raw_pending_tx?.sender_salt || "0";
+            const senderNonce = selectedTransfer.decrypted_payload?.sender_nonce ?? selectedTransfer.raw_pending_tx?.sender_nonce ?? 0;
+
             const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
@@ -134,9 +139,9 @@ export function useNotificationManager(user) {
                     receiver_account_id: (rId * 32) + tId,
                     amount: amountWei,
                     token_id: tId,
-                    sender_balance: selectedTransfer.raw_pending_tx.sender_current_balance,
-                    sender_salt: selectedTransfer.raw_pending_tx.sender_salt,
-                    sender_nonce: selectedTransfer.raw_pending_tx.sender_nonce
+                    sender_balance: senderBalance,
+                    sender_salt: senderSalt,
+                    sender_nonce: senderNonce
                 })
             });
             const proofs = await proofResp.json();
@@ -180,11 +185,11 @@ export function useNotificationManager(user) {
                     tokenId: String(tId),
                     amount: String(amountWei),
                     fee: "0",
-                    senderBalance: String(selectedTransfer.raw_pending_tx.sender_current_balance || "0"),
+                    senderBalance: String(senderBalance),
                     receiverBalance: String(rBal || "0"),
-                    senderNonce: String(selectedTransfer.raw_pending_tx.sender_nonce || "0"),
+                    senderNonce: String(senderNonce),
                     receiverNonce: String(rNonce || "0"),
-                    senderSalt: String(selectedTransfer.raw_pending_tx.sender_salt || "0"),
+                    senderSalt: String(senderSalt),
                     receiverSalt: String(rSalt || "0"),
                     senderPathElements: proofs.senderProof.map(String),
                     senderPathIndices: proofs.senderIndices.map(String),
@@ -195,7 +200,7 @@ export function useNotificationManager(user) {
             const zkpRes = await zkpReq.json();
             if (zkpRes.status !== "success") throw new Error("ZKP Generation Failed");
 
-            const newSenderBalance = (BigInt(selectedTransfer.raw_pending_tx.sender_current_balance) - BigInt(amountWei)).toString();
+            const newSenderBalance = (BigInt(senderBalance) - BigInt(amountWei)).toString();
             const newReceiverBalance = (BigInt(rBal) + BigInt(amountWei)).toString();
 
             const myPubKey = user.public_key || user.publicKey;
@@ -203,7 +208,7 @@ export function useNotificationManager(user) {
 
             // Criptam soldurile modificate
             const encSender = await WalletService.encryptDataForAddress(
-                JSON.stringify({ balance: newSenderBalance, salt: selectedTransfer.raw_pending_tx.sender_salt, nonce: parseInt(selectedTransfer.raw_pending_tx.sender_nonce) + 1 }),
+                JSON.stringify({ balance: newSenderBalance, salt: senderSalt, nonce: parseInt(senderNonce) + 1 }),
                 senderPubKey
             );
 

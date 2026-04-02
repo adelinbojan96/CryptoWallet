@@ -83,6 +83,7 @@ class ZkInitiateProxyView(APIView):
             payload["sender_id"] = request.user.id
             payload["sender_address"] = request.user.profile.wallet_address
 
+            #might delete later
             if "amount" in payload:
                 del payload["amount"]
 
