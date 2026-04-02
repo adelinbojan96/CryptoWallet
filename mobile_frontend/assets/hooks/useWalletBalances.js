@@ -22,7 +22,7 @@ export function useWalletBalances(user) {
             const fetchHeaders = { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' };
 
             // usd
-            const usdResp = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${user.id}/`, { headers: fetchHeaders });
+            const usdResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/wallet/balance/${user.id}/`, { headers: fetchHeaders });
             if (usdResp.ok) {
                 const usdData = await usdResp.json();
                 if (usdData.encrypted_usd_state) {
@@ -48,7 +48,7 @@ export function useWalletBalances(user) {
             }
 
             // crpyto coins
-            const currenciesResp = await fetch(`http://100.126.72.9:8088/api/gateway/currencies/${user.id}/`, { headers: fetchHeaders });
+            const currenciesResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/currencies/${user.id}/`, { headers: fetchHeaders });
             if (currenciesResp.ok) {
                 const currenciesData = await currenciesResp.json();
                 if (currenciesData.assets) {

@@ -69,17 +69,6 @@ class UserInfoProxyView(APIView):
         except UserProfile.DoesNotExist:
             return Response({"error": "User not found for this address"}, status=404)
 
-def get_decrypted_state(account_doc):
-    if account_doc and "encrypted_state" in account_doc and account_doc["encrypted_state"]:
-        if db_cipher:
-            try:
-                decrypted = db_cipher.decrypt(account_doc["encrypted_state"].encode('utf-8')).decode('utf-8')
-                return json.loads(decrypted)
-            except Exception as e:
-                print(f"Decryption error: {e}")
-                pass
-    return {"balance": "0", "salt": "0", "nonce": 0, "cost_basis": "0"}
-
 class ZkInitiateProxyView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -273,6 +262,7 @@ class RegisterView(APIView):
             username_req = data['username']
             email_req = data.get('email', '')
             wallet_req = data.get('wallet_address', '')
+            welcome_gift_payload = request.data.get('welcome_gift')
 
             if User.objects.filter(username=username_req).exists():
                 return Response({"error": "Username is already taken."}, status=400)
@@ -289,7 +279,8 @@ class RegisterView(APIView):
                 'password': data['password'],
                 'email': email_req,
                 'public_key': request.data.get('public_key', ''),
-                'wallet_address': wallet_req
+                'wallet_address': wallet_req,
+                'welcome_gift': welcome_gift_payload 
             }
 
             signer = signing.TimestampSigner()
@@ -395,16 +386,29 @@ class VerifyEmailView(APIView):
             profile.email_hash = hashed_email
             profile.wallet_address = user_data.get('wallet_address', '')
             profile.public_key = user_data.get('public_key', '')
-            profile.expo_push_token = user_data.get('expo_push_token', '')
             profile.is_email_verified = True
             profile.save()
 
             try:
-                res = requests.post(f"{ZK_SERVICE_URL}/register/", json={
-                        "public_key": user_data.get('public_key', ''),
+                welcome_gift = user_data.get('welcome_gift')
+                if welcome_gift:
+                    res = requests.post(f"{ZK_SERVICE_URL}/register/", json={
+                        "s_id": welcome_gift["s_id"],
+                        "r_id": welcome_gift["r_id"],
+                        "user_id": user.id,
+                        "public_key": profile.public_key,
+                        "proof": welcome_gift["proof"],
+                        "publicSignals": welcome_gift["publicSignals"],
+                        "new_s_comm": welcome_gift["new_s_comm"],
+                        "new_r_comm": welcome_gift["new_r_comm"],
+                        "enc_sender": welcome_gift["enc_sender"],
+                        "enc_receiver": welcome_gift["enc_receiver"]
+                    })
+                else:
+                    res = requests.post(f"{ZK_SERVICE_URL}/register-empty/", json={
+                        "public_key": profile.public_key,
                         "user_id": user.id
                     })
-                print("ZK REGISTER RESPONSE:", res.text)
             except Exception as e:
                 print("ZK REGISTER EXCEPTION:", str(e))
 
@@ -583,11 +587,22 @@ class MerkleLeavesProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkGetProofsProxyView(APIView):
-    permission_classes = [IsAuthenticated]
+    permission_classes = [AllowAny] 
 
     def post(self, request, *args, **kwargs):
         try:
             response = requests.post(f"{ZK_SERVICE_URL}/trade/get-proofs/", json=request.data)
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+class PoolStatusProxyView(APIView):
+    permission_classes = [AllowAny]
+    def get(self, request, *args, **kwargs):
+        try:
+            token_id = request.query_params.get('token_id', '0')
+            
+            response = requests.get(f"{ZK_SERVICE_URL}/pool-status/?token_id={token_id}", timeout=10)
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)

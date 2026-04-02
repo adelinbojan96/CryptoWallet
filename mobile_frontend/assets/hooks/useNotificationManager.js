@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Client } from '@stomp/stompjs';
 import { WalletService } from '../../components/WalletService';
-import { WalletCache } from '../../components/WalletCache';
 import * as SecureStore from "expo-secure-store";
 import { ethers } from 'ethers';
 import { DeviceEventEmitter, Alert } from 'react-native';
@@ -107,40 +106,37 @@ export function useNotificationManager(user) {
         await AsyncStorage.setItem(`notifications_${user?.id}`, JSON.stringify(markedRead));
     };
 
-    const executeClaim = async (selectedTransfer, proverRef) => {
+    const executeClaim = async (selectedTransfer) => { 
         if (!selectedTransfer || !user?.id) return null;
         setIsProcessing(true);
 
-        console.log("🚀 [PAS 0] Butonul ACCEPT a fost apasat.");
-
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
+            const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+            const FASTAPI_URL = `${process.env.EXPO_PUBLIC_FASTAPI_ZKP_URL}/generate-proof`;
+
             const sId = parseInt(selectedTransfer.raw_pending_tx.sender_id);
             const rId = parseInt(user.id);
             const tId = parseInt(selectedTransfer.decrypted_payload.token_id || 0);
+            const amountWei = selectedTransfer.raw_amount;
 
-            console.log("⏳ [PAS 1] Cerem dovezile Merkle de la Server...");
-            const proofResp = await fetch(`http://100.126.72.9:8088/api/gateway/trade/get-proofs/`, {
+            const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`
-                },
+                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
                     sender_account_id: (sId * 32) + tId,
                     receiver_account_id: (rId * 32) + tId,
-                    amount: selectedTransfer.raw_amount,
+                    amount: amountWei,
                     token_id: tId,
                     sender_balance: selectedTransfer.raw_pending_tx.sender_current_balance,
                     sender_salt: selectedTransfer.raw_pending_tx.sender_salt,
                     sender_nonce: selectedTransfer.raw_pending_tx.sender_nonce
                 })
             });
-
             const proofs = await proofResp.json();
-
-            console.log("⏳ [PAS 2] Cerem balanta actuala a receiver-ului...");
-            const bResp = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${user.id}/`);
+            
+            // receiver balance decryption
+            const bResp = await fetch(`${GATEWAY_URL}/wallet/balance/${user.id}/`);
             const bData = await bResp.json();
 
             let rBal = "0", rSalt = "0", rNonce = 0;
@@ -152,39 +148,55 @@ export function useNotificationManager(user) {
                 rNonce = parseInt(state.nonce || 0);
             }
 
-            console.log("⏳ [PAS 3] Asamblam datele pentru WebView ZK...");
-            const tradeData = {
-                oldRoot: proofs.oldRoot,
-                tokenId: tId,
-                amount: selectedTransfer.raw_amount,
-                senderBal: selectedTransfer.raw_pending_tx.sender_current_balance,
-                senderSalt: selectedTransfer.raw_pending_tx.sender_salt,
-                senderNonce: selectedTransfer.raw_pending_tx.sender_nonce,
-                receiverBal: rBal,
-                receiverSalt: rSalt,
-                receiverNonce: rNonce,
-                senderPathElements: proofs.senderProof,
-                senderPathIndices: proofs.senderIndices,
-                receiverPathElements: proofs.receiverProof,
-                receiverPathIndices: proofs.receiverIndices
-            };
+            const zkpReq = await fetch(FASTAPI_URL, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    oldRoot: proofs.oldRoot,
+                    tokenId: tId.toString(),
+                    amount: amountWei,
+                    fee: "0",
+                    senderBalance: selectedTransfer.raw_pending_tx.sender_current_balance,
+                    receiverBalance: rBal,
+                    senderNonce: selectedTransfer.raw_pending_tx.sender_nonce,
+                    receiverNonce: rNonce.toString(),
+                    senderSalt: selectedTransfer.raw_pending_tx.sender_salt,
+                    receiverSalt: rSalt,
+                    senderPathElements: proofs.senderProof,
+                    senderPathIndices: proofs.senderIndices,
+                    receiverPathElements: proofs.receiverProof,
+                    receiverPathIndices: proofs.receiverIndices
+                })
+            });
+            const zkpRes = await zkpReq.json();
+            if (zkpRes.status !== "success") throw new Error("ZKP Generation Failed");
 
-            console.log("⏳ [PAS 4] Asteptam dovada matematica...");
-            const proverResponse = await proverRef.current.generateProof(tradeData);
+            const newSenderBalance = (BigInt(selectedTransfer.raw_pending_tx.sender_current_balance) - BigInt(amountWei)).toString();
+            const newReceiverBalance = (BigInt(rBal) + BigInt(amountWei)).toString();
 
-            console.log("✅ [PAS 5] DOVADA GATA! Trimitem la Blockchain...");
-            const response = await fetch(`http://100.126.72.9:8088/api/gateway/trade/accept/`, {
+            const encSender = await WalletService.encryptDataForAddress(
+                JSON.stringify({ balance: newSenderBalance, salt: selectedTransfer.raw_pending_tx.sender_salt, nonce: parseInt(selectedTransfer.raw_pending_tx.sender_nonce) + 1 }),
+                selectedTransfer.raw_pending_tx.sender_public_key // ASIGURA-TE CA AI ADAUGAT SENDER_PUBLIC_KEY in initiate_transfer!
+            );
+
+            const encReceiver = await WalletService.encryptDataForAddress(
+                JSON.stringify({ balance: newReceiverBalance, salt: rSalt, nonce: rNonce + 1 }),
+                user.public_key
+            );
+
+            const response = await fetch(`${GATEWAY_URL}/trade/accept/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
+                    sender_account_id: (sId * 32) + tId,
+                    receiver_account_id: (rId * 32) + tId,
                     pending_id: selectedTransfer.pending_id,
-                    proof: proverResponse.proof,
-                    publicSignals: proverResponse.publicSignals,
-                    pending_tx: selectedTransfer.raw_pending_tx,
-                    decrypted_amount: selectedTransfer.raw_amount,
-                    receiver_current_balance: rBal,
-                    receiver_salt: rSalt,
-                    receiver_nonce: rNonce
+                    proof: zkpRes.proof,
+                    publicSignals: zkpRes.publicSignals,
+                    new_s_comm: zkpRes.new_s_comm,
+                    new_r_comm: zkpRes.new_r_comm,
+                    enc_sender: encSender,
+                    enc_receiver: encReceiver
                 })
             });
 
@@ -198,12 +210,10 @@ export function useNotificationManager(user) {
                 DeviceEventEmitter.emit('REFRESH_BALANCES');
                 return { success: true };
             } else {
-                alert("Eroare Server ZK: " + (result.message || "Esec la verificare"));
-                return { success: false };
+                throw new Error(result.message || "Esec la validare pe Smart Contract");
             }
         } catch (e) {
-            console.error("❌ Execute claim error:", e);
-            alert("Eroare: " + e.message);
+            Alert.alert("Eroare Claim", e.message);
             setIsProcessing(false);
             return { success: false };
         }

@@ -106,7 +106,7 @@ export default function TransferScreen() {
                 weiAmount = parseUnits(amount || "0", 18).toString();
             }
 
-            const userReq = await fetch(`http://100.126.72.9:8088/api/gateway/user-info/?address=${recipientAddress}`, {
+            const userReq = await fetch(`{process.env.GATEWAY_URL}/user-info/?address=${recipientAddress}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
 
@@ -131,7 +131,7 @@ export default function TransferScreen() {
                 sender_cost: selectedAsset.cost_basis || "0"
             };
 
-            const response = await fetch(`http://100.126.72.9:8088/api/gateway/trade/initiate/`, {
+            const response = await fetch(`${process.env.GATEWAY_URL}/trade/initiate/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify(payload)
@@ -146,7 +146,6 @@ export default function TransferScreen() {
                 setIsMax(false);
                 setIsVerified(false);
 
-                // ACTUALIZARE INSTANTANEE a tuturor paginilor
                 DeviceEventEmitter.emit('REFRESH_BALANCES');
             } else {
                 Alert.alert("Transfer Failed", data.message || "Could not initiate the transaction.");
@@ -339,7 +338,7 @@ export default function TransferScreen() {
             {isGeneratingProof && (
                 <View style={styles.loadingContainer}>
                     <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
-                    <Text style={styles.loadingText}>Generating ZK-Proof</Text>
+                    <Text style={styles.loadingText}>Generating message for receiver</Text>
                     <Text style={styles.subText}>Encrypting transaction securely...</Text>
                 </View>
             )}

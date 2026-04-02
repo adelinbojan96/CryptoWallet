@@ -2,6 +2,7 @@ import os
 import json
 import subprocess
 import atexit
+import base64
 from pymongo import MongoClient
 from web3 import Web3
 from dotenv import load_dotenv
@@ -27,17 +28,15 @@ r_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
 pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
 
-def encrypt_state_asymmetric(balance, salt, nonce, user_public_key, cost_basis="0"):
+def encrypt_state_asymmetric(balance, salt, nonce, user_public_key):
     state = {
         "balance": str(balance),
         "salt": str(salt),
-        "nonce": int(nonce),
-        "cost_basis": str(cost_basis)
+        "nonce": int(nonce)
     }
     state_json = json.dumps(state).encode('utf-8')
     clean_pub_key = user_public_key.replace("0x", "")
-    encrypted_bytes = ecies.encrypt(clean_pub_key, state_json)
-    return encrypted_bytes.hex()
+    return ecies.encrypt(clean_pub_key, state_json).hex()
 
 base_dir = os.path.dirname(os.path.abspath(__file__))
 abi_path = os.path.join(base_dir, "ZkPrivacyExchange_abi.json")
@@ -63,12 +62,12 @@ try:
     with conn.cursor() as cursor:
         cursor.execute("TRUNCATE TABLE auth_user RESTART IDENTITY CASCADE;")
     conn.close()
-except Exception as e:
+except:
     pass
 
 try:
     r_client.flushall()
-except Exception as e:
+except:
     pass
 
 try:
@@ -76,46 +75,42 @@ try:
     params = pika.ConnectionParameters(host=rabbitmq_host)
     connection = pika.BlockingConnection(params)
     channel = connection.channel()
-
     for i in range(1, 100):
         try:
             channel.queue_delete(queue=f"pending_transfers_user_{i}")
         except:
             pass
-
     connection.close()
-except Exception as e:
+except:
     pass
 
 db.accounts.delete_many({})
 db.merkle_tree.delete_many({})
-db.transactions.delete_many({})
-db.user_roots.delete_many({})
 
-pool_balance = str(1000000 * (10**18))
+pool_balance = str(1000000000 * (10**18))
 user_roots = []
 
 for user_id in range(8):
     user_leaves = []
-
     for token_id in range(32):
         acc_id = (user_id * 32) + token_id
-
-        if user_id == 0 and token_id < 31:
+        if user_id == 0:
             bal = pool_balance
             u_id = 0
+            pub_key = pool_public_key
+            enc_state = encrypt_state_asymmetric(bal, "0", 0, pool_public_key)
         else:
             bal = "0"
             u_id = -1
+            pub_key = "0x0000000000000000000000000000000000000000000000000000000000000000"
+            enc_state = ""
 
         comm = get_commitment(token_id, bal, "0", 0)
-        enc_state = encrypt_state_asymmetric(bal, "0", 0, pool_public_key, "0")
-
         acc = {
             "account_id": acc_id,
             "user_id": u_id,
             "token_id": token_id,
-            "public_key": pool_public_key,
+            "public_key": pub_key,
             "commitment": comm,
             "encrypted_state": enc_state
         }
@@ -128,10 +123,7 @@ for user_id in range(8):
         for i in range(0, len(current_level), 2):
             next_level.append(hash_nodes(current_level[i], current_level[i+1]))
         current_level = next_level
-
-    user_root = current_level[0]
-    user_roots.append(user_root)
-    db.user_roots.insert_one({"user_id": user_id, "root": user_root})
+    user_roots.append(current_level[0])
 
 current_level = user_roots.copy()
 for _ in range(3):
@@ -156,6 +148,6 @@ try:
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
     w3.eth.wait_for_transaction_receipt(tx_hash)
 except Exception as e:
-    pass
+    print(e)
 
 hash_proc.terminate()

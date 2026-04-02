@@ -14,7 +14,7 @@ import { useScrollHandler } from "../assets/hooks/useHooksHandler";
 import { useLivePrices } from '../components/useLivePrices';
 import { usePortfolioStats } from "../assets/hooks/usePortfolioStats";
 
-const GATEWAY_URL = "http://100.126.72.9:8088/api/gateway";
+const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
 
 export default function PortfolioDashboard() {
     const { user } = useContext(AuthContext);
@@ -29,22 +29,28 @@ export default function PortfolioDashboard() {
 
     const fetchRawBalances = useCallback(async () => {
         if (!user?.id) return;
+        
+        let usdCash = 0;
+        let cryptoAssets = [];
+
         try {
             const formatUnits = ethers.utils?.formatUnits || ethers.formatUnits;
             const fetchHeaders = { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' };
-
-            let usdCash = 0;
 
             const usdResp = await fetch(`${GATEWAY_URL}/wallet/balance/${user.id}/`, { headers: fetchHeaders });
             if (usdResp.ok) {
                 const usdData = await usdResp.json();
                 if (usdData.encrypted_usd_state) {
-                    const decryptedUsd = await WalletCache.getOrDecrypt(
-                        `usd_balance_${user.id}`,
-                        usdData.encrypted_usd_state,
-                        WalletService.decryptL1Data
-                    );
-                    usdCash = parseFloat(formatUnits(decryptedUsd.balance || "0", 18));
+                    try {
+                        const decryptedUsd = await WalletCache.getOrDecrypt(
+                            `usd_balance_${user.id}`,
+                            usdData.encrypted_usd_state,
+                            WalletService.decryptL1Data
+                        );
+                        usdCash = parseFloat(formatUnits(decryptedUsd.balance || "0", 18));
+                    } catch (e) {
+                        console.log("USD Decryption failed");
+                    }
                 }
             }
 
@@ -53,24 +59,27 @@ export default function PortfolioDashboard() {
                 const data = await curResp.json();
                 if (data.status === "success") {
                     const decryptionPromises = data.assets.map(async (asset) => {
-                        const decryptedState = await WalletCache.getOrDecrypt(
-                            `token_${asset.token_id}_${user.id}`,
-                            asset.encrypted_state,
-                            WalletService.decryptL1Data
-                        );
-
-                        return {
-                            ...asset,
-                            balance_crypto: parseFloat(formatUnits(decryptedState.balance || "0", 18)),
-                        };
+                        try {
+                            const decryptedState = await WalletCache.getOrDecrypt(
+                                `token_${asset.token_id}_${user.id}`,
+                                asset.encrypted_state,
+                                WalletService.decryptL1Data
+                            );
+                            return {
+                                ...asset,
+                                balance_crypto: parseFloat(formatUnits(decryptedState.balance || "0", 18)),
+                            };
+                        } catch (e) {
+                            return { ...asset, balance_crypto: 0 };
+                        }
                     });
-
-                    const decryptedAssets = await Promise.all(decryptionPromises);
-                    setRawAssetsData({ usd: usdCash, crypto: decryptedAssets, isLoaded: true });
+                    cryptoAssets = await Promise.all(decryptionPromises);
                 }
             }
         } catch (error) {
             console.log("Portfolio fetch error:", error);
+        } finally {
+            setRawAssetsData({ usd: usdCash, crypto: cryptoAssets, isLoaded: true });
         }
     }, [user]);
 
@@ -84,14 +93,14 @@ export default function PortfolioDashboard() {
     }, [fetchRawBalances]);
 
     useEffect(() => {
-        if (portfolioStats) {
+        if (rawAssetsData.isLoaded) {
             Animated.timing(fadeAnim, {
                 toValue: 1,
                 duration: 400,
                 useNativeDriver: true,
             }).start();
         }
-    }, [portfolioStats]);
+    }, [rawAssetsData.isLoaded]);
 
     if (!rawAssetsData.isLoaded) {
         return (
@@ -110,7 +119,7 @@ export default function PortfolioDashboard() {
                 showsVerticalScrollIndicator={false}
             >
                 <Animated.View style={{ opacity: fadeAnim }}>
-                    <ValueCard data={portfolioStats} />
+                    <ValueCard data={{...portfolioStats, usdBalance: rawAssetsData.usd}} />
                     <QuickActions />
                 </Animated.View>
 

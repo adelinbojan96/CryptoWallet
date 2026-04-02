@@ -4,6 +4,7 @@ import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
 import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
+import { ethers } from 'ethers';
 
 const { width } = Dimensions.get('window');
 
@@ -23,9 +24,6 @@ export default function Register({ navigation }) {
 
     const { login } = useContext(AuthContext);
     const pollingInterval = useRef(null);
-
-    const BASE_URL = 'http://100.126.72.9:8088';
-    const PYTHON_GATEWAY_SERVER_URL = `${BASE_URL}/api/gateway/`;
 
     useEffect(() => {
         return () => {
@@ -67,21 +65,109 @@ export default function Register({ navigation }) {
         setIsKeyCopied(true);
     };
 
+    const generateWelcomeGiftProof = async () => {
+        const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+        const FASTAPI_URL = `${process.env.EXPO_PUBLIC_FASTAPI_ZKP_URL}/generate-proof`;
+        const rawPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY;
+
+        if (!rawPoolKey) {
+            throw new Error("Missing EXPO_PUBLIC_POOL_PUBLIC_KEY in .env");
+        }
+        const poolPublicKey = "0x" + rawPoolKey.replace(/^0x/, '');
+
+        const parseUnits = ethers.utils ? ethers.utils.parseUnits : ethers.parseUnits;
+        const giftAmountWei = parseUnits("500", 18).toString();
+
+        const poolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
+        if (!poolResp.ok) throw new Error("Could not fetch pool-status from Gateway");
+        const poolData = await poolResp.json();
+
+        const decPool = await WalletService.decryptPoolState(poolData.encrypted_state);
+
+        const r_idx = poolData.first_empty_id;
+
+        const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sender_account_id: poolData.pool_account_id,
+                receiver_account_id: r_idx,
+                amount: giftAmountWei,
+                token_id: 0,
+                sender_balance: decPool.balance,
+                sender_salt: decPool.salt,
+                sender_nonce: decPool.nonce
+            })
+        });
+        if (!proofResp.ok) throw new Error("Could not fetch Merkle paths");
+        const treeData = await proofResp.json();
+
+        const zkpReq = await fetch(FASTAPI_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                oldRoot: treeData.oldRoot,
+                tokenId: "0",
+                amount: giftAmountWei,
+                fee: "0",
+                senderBalance: decPool.balance.toString(),
+                receiverBalance: "0",
+                senderNonce: decPool.nonce.toString(),
+                receiverNonce: "0",
+                senderSalt: decPool.salt.toString(),
+                receiverSalt: "0",
+                senderPathElements: treeData.senderProof,
+                senderPathIndices: treeData.senderIndices,
+                receiverPathElements: treeData.receiverProof,
+                receiverPathIndices: treeData.receiverIndices
+            })
+        });
+
+        const zkpRes = await zkpReq.json();
+        if (zkpRes.status !== "success") throw new Error("ZKP FastAPI Generation Failed.");
+
+        const newSenderBalance = (BigInt(decPool.balance) - BigInt(giftAmountWei)).toString();
+
+        const encSender = await WalletService.encryptDataForAddress(
+            JSON.stringify({ balance: newSenderBalance, salt: decPool.salt, nonce: decPool.nonce + 1 }),
+            poolPublicKey
+        );
+
+        const encReceiver = await WalletService.encryptDataForAddress(
+            JSON.stringify({ balance: giftAmountWei, salt: "0", nonce: 1 }),
+            generatedWallet.publicKey
+        );
+
+        return {
+            s_id: poolData.pool_account_id,
+            r_id: r_idx,
+            proof: zkpRes.proof,
+            publicSignals: zkpRes.publicSignals,
+            new_s_comm: zkpRes.new_s_comm,
+            new_r_comm: zkpRes.new_r_comm,
+            enc_sender: encSender,
+            enc_receiver: encReceiver
+        };
+    };
+
     const proceedWithRegistration = async () => {
         setShowPrivateKeyModal(false);
         setIsLoading(true);
         setLoadingMessage("Securing Wallet on ZK-Rollup...");
 
         try {
+            const welcomeGiftPayload = await generateWelcomeGiftProof();
+
             const payload = {
                 username: username,
                 password: password,
                 email: email,
                 public_key: generatedWallet.publicKey,
                 wallet_address: generatedWallet.address,
+                welcome_gift: welcomeGiftPayload
             };
 
-            const response = await fetch(PYTHON_GATEWAY_SERVER_URL + 'register/', {
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/register/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -97,7 +183,7 @@ export default function Register({ navigation }) {
             }
         } catch (error) {
             setIsLoading(false);
-            Alert.alert("Error", error.message);
+            Alert.alert("Gift Generation Error", error.message);
         }
     };
 
@@ -106,7 +192,7 @@ export default function Register({ navigation }) {
 
         pollingInterval.current = setInterval(async () => {
             try {
-                const response = await fetch(`${PYTHON_GATEWAY_SERVER_URL}check-status/?username=${username}`);
+                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/check-status/?username=${username}`);
                 const data = await response.json();
 
                 if (data.verified === true) {
@@ -114,7 +200,7 @@ export default function Register({ navigation }) {
                     setLoadingMessage("Securing Session...");
 
                     try {
-                        const loginResp = await fetch(PYTHON_GATEWAY_SERVER_URL + 'login/', {
+                        const loginResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/login/`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
                             body: JSON.stringify({ username: username, password: password })

@@ -97,7 +97,6 @@ const styles = StyleSheet.create({
         paddingHorizontal: 24,
         gap: 16,
     },
-    // ─── CHANGED: transparent loading card ───
     loadingCard: {
         width: 160,
         height: 100,

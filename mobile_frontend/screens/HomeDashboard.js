@@ -66,8 +66,6 @@ export default function HomeDashboard({ route }) {
 
     return (
         <View style={{flex: 1, backgroundColor: '#0F1B2D'}}>
-            {/* edges={['top']} — prevents SafeAreaView from also consuming the
-                bottom inset; BottomNav is a sibling and handles that space itself */}
             <SafeAreaView style={{flex: 1}} edges={['top', 'left', 'right']}>
                 {loading ? (
                     <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>

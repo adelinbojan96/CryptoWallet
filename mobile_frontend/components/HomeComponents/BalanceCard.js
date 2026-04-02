@@ -47,7 +47,7 @@ export function BalanceCard({ username, wallet_address }) {
             }
 
             const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-            const response = await fetch(`http://100.126.72.9:8088/api/gateway/wallet/balance/${userId}/`);
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/wallet/balance/${userId}/`);
 
             if (response.ok) {
                 const data = await response.json();
@@ -80,6 +80,7 @@ export function BalanceCard({ username, wallet_address }) {
             setIsLoading(false);
         }
     }, [user]);
+
     useEffect(() => {
         const subscription = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
             if (showDetails) {
@@ -227,8 +228,8 @@ export function BalanceCard({ username, wallet_address }) {
 const styles = StyleSheet.create({
     container: { paddingHorizontal: 24, marginBottom: 32, alignItems: 'center' },
     cardWrapper: { width: '100%', height: 220 },
-    cardFace: { width: '100%', height: '100%', position: 'absolute', borderRadius: 24, backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, shadowRadius: 10, elevation: 5 },
-    frontCard: { backgroundColor: '#0e1725', borderWidth: 1.2, borderColor: 'rgba(200, 230, 46, 0.07)', zIndex: 2 },
+    cardFace: { width: '100%', height: '100%', position: 'absolute', borderRadius: 24, backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, shadowRadius: 10, elevation: 5, borderWidth: 0.3, borderColor: '#C0C0C0' },
+    frontCard: { backgroundColor: '#0e1725', zIndex: 2 },
     frontContent: { flex: 1, padding: 24, justifyContent: 'space-between' },
     cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
     decorativeChip: { width: 40, height: 25, borderRadius: 6, backgroundColor: 'rgba(200, 230, 46, 0.15)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.3)' },

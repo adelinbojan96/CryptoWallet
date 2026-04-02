@@ -4,7 +4,6 @@ import { useState, useContext } from "react";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
 
-// 🛑 Oprește spam-ul din terminal
 LogBox.ignoreLogs([
     "Codegen didn't run",
     "expo-notifications"
@@ -20,7 +19,6 @@ export default function Login({ navigation }) {
     const [loadingMessage, setLoadingMessage] = useState('');
 
     const { login } = useContext(AuthContext);
-    const PYTHON_GATEWAY_SERVER_URL = 'http://100.126.72.9:8088/api/gateway';
 
     const handleLogin = async () => {
         if (!username || !password) {
@@ -31,13 +29,12 @@ export default function Login({ navigation }) {
         try {
             const payload = { username, password, expo_push_token: "" };
 
-            const response = await fetch(`${PYTHON_GATEWAY_SERVER_URL}/login/`, {
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/login/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
             });
 
-            // Citirea directă a JSON-ului fără conversie intermediară în text
             const data = await response.json();
 
             if (response.ok) {
@@ -65,6 +62,7 @@ export default function Login({ navigation }) {
             alert("Network connection error. Ensure Tailscale is active.");
         }
     };
+    
     const handleGoogleLogin = async () => {
         alert("Google Authentication coming soon!");
     };

@@ -38,20 +38,32 @@ const Storage = {
 };
 
 export const WalletService = {
+    decryptPoolState: async (encryptedHex) => {
+        const masterKey = process.env.EXPO_PUBLIC_MASTER_ENCRYPTION_KEY;
+        try {
+            const cleanKey = masterKey.replace(/^0x/, '');
+            const encryptedUint8 = hexToUint8Array(encryptedHex.replace(/^0x/, ''));
+            const decryptedBytes = decrypt(cleanKey, encryptedUint8);
+            
+            let str = '';
+            const decArray = new Uint8Array(decryptedBytes);
+            for (let i = 0; i < decArray.length; i++) {
+                str += String.fromCharCode(decArray[i]);
+            }
+            return JSON.parse(str);
+        } catch (error) {
+            return { balance: "0", salt: "0", nonce: 0 };
+        }
+    },
+
     encryptDataForAddress: async (dataString, recipientPublicKeyHex) => {
         try {
             let cleanPubKey = recipientPublicKeyHex.trim().replace(/^0x/, '');
-            // ECIES requires an uncompressed public keyc -> force the '04' prefix if it was truncated.
             if (cleanPubKey.length === 128) {
                 cleanPubKey = '04' + cleanPubKey;
             }
-
-            // pass pure Uint8Array to prevent buffer collision mangling
             const dataUint8 = stringToUint8Array(dataString);
-
             const encryptedBytes = encrypt(cleanPubKey, dataUint8);
-
-            // extract the hex directly from the resulting array
             return Array.from(encryptedBytes).map(b => b.toString(16).padStart(2, '0')).join('');
         } catch (error) {
             throw new Error("Encryption failed: Invalid public key format.");
@@ -87,14 +99,9 @@ export const WalletService = {
         try {
             const privKeyClean = privateKeyHex.trim().replace(/^0x/, '');
             const encryptedStr = encryptedHex.trim().replace(/^0x/, '');
-
-            // pass pure Uint8Array to prevent buffer collision mangling
             const encryptedUint8 = hexToUint8Array(encryptedStr);
-
-            // eciesjs accepts (string, Uint8Array) flawlessly
             const decryptedBytes = decrypt(privKeyClean, encryptedUint8);
-
-            // reconstruct the string manually to avoid prototype issues
+            
             const decArray = new Uint8Array(decryptedBytes);
             let str = '';
             for (let i = 0; i < decArray.length; i++) {

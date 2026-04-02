@@ -17,6 +17,7 @@ from .views import (
     UserInfoProxyView,
     MerkleLeavesProxyView,
     ZkGetProofsProxyView,
+    PoolStatusProxyView,
 )
 
 urlpatterns = [
@@ -36,5 +37,6 @@ urlpatterns = [
     path('currencies/<int:user_id>/', CurrenciesView.as_view(), name='currencies'),
     path('user-info/', UserInfoProxyView.as_view(), name='user_info'),
     path('trade/get-proofs/', ZkGetProofsProxyView.as_view(), name='get_proofs_proxy'),
-    path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves')
+    path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves'),
+    path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
 ]

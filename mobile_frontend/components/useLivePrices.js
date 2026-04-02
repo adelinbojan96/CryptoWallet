@@ -1,8 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AppState } from 'react-native';
 
-const WS_URL_BASE = 'ws://100.126.72.9:8000/ws/market-data';
-
 export function useLivePrices(coinId = 'all') {
     const [prices, setPrices] = useState({});
     const sockets = useRef({});
@@ -19,8 +17,8 @@ export function useLivePrices(coinId = 'all') {
 
         try {
             const url = (id === 'ALL' || id === 'all')
-                ? `${WS_URL_BASE}/all`
-                : `${WS_URL_BASE}/${id}`;
+                ? `${process.env.EXPO_PUBLIC_WS_URL_BASE}/all`
+                : `${process.env.EXPO_PUBLIC_WS_URL_BASE}/${id}`;
 
             const ws = new WebSocket(url);
 

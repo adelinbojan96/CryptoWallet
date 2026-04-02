@@ -9,16 +9,13 @@ const categories = ['Price', 'Change', 'Volume'];
 export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
     const navigation = useNavigation();
     const [activeTab, setActiveTab] = useState('Price');
-    // 'desc' = normal (High to Low), 'asc' = reversed (Low to High)
     const [sortDirection, setSortDirection] = useState('desc');
     const livePricesMap = useLivePrices('ALL');
 
     const handleTabPress = (cat) => {
         if (activeTab === cat) {
-            // Tapping the same button toggles direction
             setSortDirection(prev => (prev === 'desc' ? 'asc' : 'desc'));
         } else {
-            // Tapping a new button resets to default descending
             setActiveTab(cat);
             setSortDirection('desc');
         }
@@ -95,7 +92,7 @@ export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
         <View style={styles.container}>
             {coinList.length === 0 ? (
                 <View style={styles.loadingContainer}>
-                    <Text style={styles.loadingText}>Syncing with blockchain nodes...</Text>
+                    <Text style={styles.loadingText}>Syncing with latest coins updates...</Text>
                 </View>
             ) : (
                 <FlatList

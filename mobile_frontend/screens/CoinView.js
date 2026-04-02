@@ -1,15 +1,13 @@
 import React, {useState, useRef, useContext} from 'react';
 import {
     View, Text, TextInput, TouchableOpacity, StyleSheet, Dimensions,
-    Animated, KeyboardAvoidingView, Platform, ScrollView, Image, Modal, Alert, DeviceEventEmitter
+    Animated, KeyboardAvoidingView, Platform, ScrollView, Image, Modal, Alert
 } from 'react-native';
 import {ArrowDown} from 'lucide-react-native';
 import {LineChart} from 'react-native-chart-kit';
 import { AuthContext } from '../components/AccountDetails';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-
-// IMPORT NOU
 import { useWalletBalances } from '../assets/hooks/useWalletBalances';
+import { useCryptoTradeManager } from '../assets/hooks/useCryptoTradeManager';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -23,7 +21,10 @@ export default function CoinView({route}) {
     const [topAmount, setTopAmount] = useState('');
     const [bottomAmount, setBottomAmount] = useState('');
     const [isConfirmModalVisible, setConfirmModalVisible] = useState(false);
-    const [isTrading, setIsTrading] = useState(false);
+
+    const { isTrading, tradeStatusText, executeTrade } = useCryptoTradeManager(
+        user, usdAsset, targetCrypto, coin, topAmount, bottomAmount, isUsdToCoin, refreshBalances
+    );
 
     const rotateAnim = useRef(new Animated.Value(0)).current;
     const scaleAnim = useRef(new Animated.Value(1)).current;
@@ -48,24 +49,11 @@ export default function CoinView({route}) {
     const toggleDirection = () => {
         const nextIsUsdToCoin = !isUsdToCoin;
         setIsUsdToCoin(nextIsUsdToCoin);
-
         Animated.parallel([
-            Animated.timing(rotateAnim, {
-                toValue: nextIsUsdToCoin ? 0 : 1,
-                duration: 300,
-                useNativeDriver: true,
-            }),
+            Animated.timing(rotateAnim, { toValue: nextIsUsdToCoin ? 0 : 1, duration: 300, useNativeDriver: true }),
             Animated.sequence([
-                Animated.timing(scaleAnim, {
-                    toValue: 0.9,
-                    duration: 100,
-                    useNativeDriver: true,
-                }),
-                Animated.timing(scaleAnim, {
-                    toValue: 1,
-                    duration: 100,
-                    useNativeDriver: true,
-                }),
+                Animated.timing(scaleAnim, { toValue: 0.9, duration: 100, useNativeDriver: true }),
+                Animated.timing(scaleAnim, { toValue: 1, duration: 100, useNativeDriver: true }),
             ]),
         ]).start();
     };
@@ -74,8 +62,7 @@ export default function CoinView({route}) {
         const val = text.replace(',', '.');
         setTopAmount(val);
         if (!val || isNaN(parseFloat(val)) || currentPrice === 0) {
-            setBottomAmount('');
-            return;
+            setBottomAmount(''); return;
         }
         setBottomAmount((parseFloat(val) / currentPrice).toFixed(6));
     };
@@ -84,204 +71,87 @@ export default function CoinView({route}) {
         const val = text.replace(',', '.');
         setBottomAmount(val);
         if (!val || isNaN(parseFloat(val)) || currentPrice === 0) {
-            setTopAmount('');
-            return;
+            setTopAmount(''); return;
         }
         setTopAmount((parseFloat(val) * currentPrice).toFixed(2));
     };
 
-    const executeTrade = async () => {
-        setConfirmModalVisible(false);
-        setIsTrading(true);
-        try {
-            const userUsdState = {
-                balance: usdAsset?.raw_balance || "0",
-                salt: usdAsset?.salt || "0",
-                nonce: usdAsset?.nonce || 0,
-                cost_basis: usdAsset?.cost_basis || "0"
-            };
-            const userCryptoState = {
-                balance: targetCrypto?.raw_balance || "0",
-                salt: targetCrypto?.salt || "0",
-                nonce: targetCrypto?.nonce || 0,
-                cost_basis: targetCrypto?.cost_basis || "0"
-            };
+    const onConfirmTrade = () => {
+        const parsedTop = parseFloat(topAmount || "0");
+        const parsedBottom = parseFloat(bottomAmount || "0");
 
-            const tradePayload = {
-                action: 'swap',
-                user_id: user.id,
-                usd_amount: parseFloat(topAmount),
-                crypto_slug: coin.id || coin.slug,
-                crypto_token_id: coin.token_id,
-                direction: isUsdToCoin ? "usd_to_crypto" : "crypto_to_usd",
-                user_usd_balance: userUsdState.balance,
-                user_usd_salt: userUsdState.salt,
-                user_usd_nonce: userUsdState.nonce,
-                user_usd_cost: userUsdState.cost_basis,
-                user_crypto_balance: userCryptoState.balance,
-                user_crypto_salt: userCryptoState.salt,
-                user_crypto_nonce: userCryptoState.nonce,
-                user_crypto_cost: userCryptoState.cost_basis
-            };
-
-            const response = await fetch('http://100.126.72.9:8088/api/gateway/trade/', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(tradePayload)
-            });
-
-            const data = await response.json();
-            setIsTrading(false);
-
-            if (response.ok && data.status === "success") {
-                const newTx = {
-                    id: Date.now(),
-                    title: isUsdToCoin ? `Bought ${coinSymbol}` : `Sold ${coinSymbol}`,
-                    amount: isUsdToCoin ? `+${bottomAmount} ${coinSymbol}` : `-${bottomAmount} ${coinSymbol}`,
-                    date: new Date().toLocaleDateString(),
-                    type: isUsdToCoin ? 'bought' : 'sold'
-                };
-
-                const existing = await AsyncStorage.getItem('session_txs');
-                const txs = existing ? JSON.parse(existing) : [];
-                await AsyncStorage.setItem('session_txs', JSON.stringify([newTx, ...txs]));
-
-                Alert.alert("Success", `Transaction completed successfully!\nTx Hash: ${data.tx_crypto?.substring(0, 10)}...`);
-                setTopAmount('');
-                setBottomAmount('');
-                DeviceEventEmitter.emit('REFRESH_BALANCES');
-                refreshBalances(true);
-            } else {
-                if (data.message === "Insufficient funds" || data.message?.includes("Insufficient")) {
-                    Alert.alert("Transaction Failed", "You do not have sufficient funds.");
-                } else {
-                    Alert.alert("Transaction Failed", data.message || "An unexpected error occurred.");
-                }
-            }
-        } catch (error) {
-            setIsTrading(false);
-            Alert.alert("Transaction Failed", "Network error or decryption failed. Please try again.");
+        if (isUsdToCoin && parsedTop > (usdAsset?.balance || 0)) {
+            Alert.alert("Eroare", "Nu ai destui bani (USD) in cont pentru aceasta tranzactie.");
+            setConfirmModalVisible(false);
+            return;
         }
+
+        if (!isUsdToCoin && parsedBottom > (targetCrypto?.balance || 0)) {
+            Alert.alert("Eroare", `Nu ai destul ${coinSymbol} in portofel pentru a vinde.`);
+            setConfirmModalVisible(false);
+            return;
+        }
+
+        setConfirmModalVisible(false);
+        executeTrade().then(() => {
+            setTopAmount('');
+            setBottomAmount('');
+        });
     };
 
-    const spin = rotateAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: ['0deg', '180deg'],
-    });
-
+    const spin = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });
     const chartConfig = {
-        backgroundGradientFrom: '#1a2332',
-        backgroundGradientTo: '#1a2332',
+        backgroundGradientFrom: '#1a2332', backgroundGradientTo: '#1a2332',
         color: (opacity = 1) => `rgba(212, 255, 0, ${opacity})`,
         labelColor: (opacity = 1) => `rgba(138, 149, 167, ${opacity})`,
-        strokeWidth: 2,
-        propsForDots: { r: '0' },
-        propsForBackgroundLines: { strokeWidth: 0 },
+        strokeWidth: 2, propsForDots: { r: '0' }, propsForBackgroundLines: { strokeWidth: 0 },
         decimalPlaces: currentPrice < 1 ? 4 : 0,
     };
 
     return (
-        <KeyboardAvoidingView
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            style={styles.container}
-        >
+        <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : 'height'} style={styles.container}>
             <ScrollView contentContainerStyle={styles.scrollContent}>
                 <View style={styles.header}>
                     <View style={styles.coinTitleRow}>
-                        {coin?.image ? (
-                            <Image source={{ uri: coin.image }} style={styles.coinImage} />
-                        ) : (
-                            <View style={styles.iconContainer}>
-                                <Text style={styles.iconText}>{coinSymbol.charAt(0)}</Text>
-                            </View>
+                        {coin?.image ? ( <Image source={{ uri: coin.image }} style={styles.coinImage} /> ) : (
+                            <View style={styles.iconContainer}><Text style={styles.iconText}>{coinSymbol.charAt(0)}</Text></View>
                         )}
-                        <View>
-                            <Text style={styles.coinName}>{coinName}</Text>
-                            <Text style={styles.coinSymbol}>{coinSymbol}</Text>
-                        </View>
+                        <View><Text style={styles.coinName}>{coinName}</Text><Text style={styles.coinSymbol}>{coinSymbol}</Text></View>
                     </View>
-
                     <View style={styles.priceContainer}>
-                        <Text style={styles.currentPrice} numberOfLines={1} adjustsFontSizeToFit>
-                            ${currentPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6})}
-                        </Text>
-                        <Text style={[styles.priceChange, { color: isPositive ? '#4ade80' : '#EF4444' }]}>
-                            {isPositive ? '↑' : '↓'} ${priceChangeAmount.toFixed(2)} ({Math.abs(priceChange).toFixed(2)}%)
-                        </Text>
+                        <Text style={styles.currentPrice} numberOfLines={1} adjustsFontSizeToFit>${currentPrice.toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 6})}</Text>
+                        <Text style={[styles.priceChange, { color: isPositive ? '#4ade80' : '#EF4444' }]}>{isPositive ? '↑' : '↓'} ${priceChangeAmount.toFixed(2)} ({Math.abs(priceChange).toFixed(2)}%)</Text>
                     </View>
                 </View>
 
                 <View style={styles.chartContainer}>
                     <LineChart
-                        data={{ labels: chartLabels, datasets: [{data: chartPrices}] }}
-                        width={screenWidth - 50}
-                        height={160}
-                        chartConfig={chartConfig}
-                        bezier
-                        style={styles.chart}
-                        withInnerLines={false}
-                        withOuterLines={false}
-                        withDots={false}
-                        yAxisInterval={1}
-                        yAxisLabel=""
-                        formatYLabel={(y) => {
-                            const num = parseFloat(y);
-                            if (num >= 1000) return (num / 1000).toFixed(0) + 'k$';
-                            if (num <= 2) return num.toFixed(2) + '$';
-                            return num.toString() + '$';
-                        }}
+                        data={{ labels: chartLabels, datasets: [{data: chartPrices}] }} width={screenWidth - 50} height={160} chartConfig={chartConfig} bezier
+                        style={styles.chart} withInnerLines={false} withOuterLines={false} withDots={false} yAxisInterval={1} yAxisLabel=""
+                        formatYLabel={(y) => { const num = parseFloat(y); if (num >= 1000) return (num / 1000).toFixed(0) + 'k$'; if (num <= 2) return num.toFixed(2) + '$'; return num.toString() + '$'; }}
                     />
                 </View>
 
                 <View style={styles.transactionSection}>
                     <View style={styles.inputWrapper}>
                         <Text style={styles.availableText}>Available: ${usdAsset?.balance?.toFixed(2) || '0.00'}</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder='0.00'
-                            placeholderTextColor="#4b5563"
-                            keyboardType="numeric"
-                            value={topAmount}
-                            onChangeText={handleTopChange}
-                        />
+                        <TextInput style={styles.input} placeholder='0.00' placeholderTextColor="#4b5563" keyboardType="numeric" value={topAmount} onChangeText={handleTopChange} />
                         <Text style={styles.currencyLabel}>USD</Text>
                     </View>
-
                     <View style={styles.swapButtonContainer}>
                         <TouchableOpacity activeOpacity={0.8} onPress={toggleDirection}>
-                            <Animated.View style={[styles.swapButton, {transform: [{rotate: spin}, {scale: scaleAnim}]}]}>
-                                <ArrowDown color="#0f1729" size={24} strokeWidth={3}/>
-                            </Animated.View>
+                            <Animated.View style={[styles.swapButton, {transform: [{rotate: spin}, {scale: scaleAnim}]}]}><ArrowDown color="#0f1729" size={24} strokeWidth={3}/></Animated.View>
                         </TouchableOpacity>
                     </View>
-
                     <View style={styles.inputWrapper}>
                         <Text style={styles.availableText}>Available: {targetCrypto?.balance?.toFixed(6) || '0'} {coinSymbol}</Text>
-                        <TextInput
-                            style={styles.input}
-                            placeholder='0.00000000'
-                            placeholderTextColor="#4b5563"
-                            keyboardType="numeric"
-                            value={bottomAmount}
-                            onChangeText={handleBottomChange}
-                        />
+                        <TextInput style={styles.input} placeholder='0.00000000' placeholderTextColor="#4b5563" keyboardType="numeric" value={bottomAmount} onChangeText={handleBottomChange} />
                         <Text style={styles.currencyLabel}>{coinSymbol}</Text>
                     </View>
                 </View>
 
-                <TouchableOpacity
-                    style={styles.submitButton}
-                    onPress={() => {
-                        if (!topAmount || !bottomAmount || parseFloat(topAmount) === 0) {
-                            Alert.alert("Invalid Amount", "Please enter a valid amount to trade.");
-                            return;
-                        }
-                        setConfirmModalVisible(true);
-                    }}
-                >
-                    <Text style={styles.submitButtonText}>
-                        {isUsdToCoin ? `Buy ${coinSymbol} with USD` : `Sell ${coinSymbol} for USD`}
-                    </Text>
+                <TouchableOpacity style={styles.submitButton} onPress={() => { if (!topAmount || !bottomAmount || parseFloat(topAmount) === 0) { Alert.alert("Invalid Amount"); return; } setConfirmModalVisible(true); }}>
+                    <Text style={styles.submitButtonText}>{isUsdToCoin ? `Buy ${coinSymbol} with USD` : `Sell ${coinSymbol} for USD`}</Text>
                 </TouchableOpacity>
             </ScrollView>
 
@@ -289,24 +159,11 @@ export default function CoinView({route}) {
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <Text style={styles.modalText}>
-                            {isUsdToCoin ? (
-                                <Text>
-                                    Do you confirm that you want to buy <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?
-                                </Text>
-                            ) : (
-                                <Text>
-                                    Do you confirm that you want to sell <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?
-                                </Text>
-                            )}
+                            {isUsdToCoin ? ( <Text>Buy <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?</Text> ) : ( <Text>Sell <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{bottomAmount}</Text> {coinSymbol} for <Text style={{fontWeight: 'bold', color: '#d4ff00'}}>{topAmount}</Text> USD?</Text> )}
                         </Text>
-
                         <View style={styles.modalActions}>
-                            <TouchableOpacity onPress={() => setConfirmModalVisible(false)} style={styles.noButton}>
-                                <Text style={styles.noButtonText}>NO</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={executeTrade} style={styles.yesButton}>
-                                <Text style={styles.yesButtonText}>YES</Text>
-                            </TouchableOpacity>
+                            <TouchableOpacity onPress={() => setConfirmModalVisible(false)} style={styles.noButton}><Text style={styles.noButtonText}>NO</Text></TouchableOpacity>
+                            <TouchableOpacity onPress={onConfirmTrade} style={styles.yesButton}><Text style={styles.yesButtonText}>YES</Text></TouchableOpacity>
                         </View>
                     </View>
                 </View>
@@ -315,7 +172,7 @@ export default function CoinView({route}) {
             {isTrading && (
                 <View style={styles.loadingContainer}>
                     <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
-                    <Text style={styles.loadingText}>Transaction in process</Text>
+                    <Text style={styles.loadingText}>{tradeStatusText}</Text>
                     <Text style={styles.subText}>This might take a while.</Text>
                 </View>
             )}

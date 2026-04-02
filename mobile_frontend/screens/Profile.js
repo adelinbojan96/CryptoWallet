@@ -60,7 +60,7 @@ export default function ProfileScreen() {
                     return;
                 }
 
-                const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/`, {
+                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
                     method: 'GET',
                     headers: {
                         'Authorization': `Bearer ${token}`,
@@ -189,7 +189,7 @@ export default function ProfileScreen() {
             const token = await SecureStore.getItemAsync('jwt_token');
             if (!token) return;
 
-            await fetch(`http://100.126.72.9:8088/api/gateway/update-user/`, {
+            await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/update-user/`, {
                 method: 'PATCH',
                 headers: {
                     'Authorization': `Bearer ${token}`,
@@ -232,7 +232,6 @@ export default function ProfileScreen() {
     };
 
     return (
-        // edges={['top', 'left', 'right']} — no bottom inset, no phantom footer
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
             <ScrollView contentContainerStyle={styles.content}>
                 <View style={styles.profileHeader}>

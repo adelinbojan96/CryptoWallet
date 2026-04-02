@@ -9,7 +9,6 @@ import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
-import { ZkProverWebView } from '../ZKProverWebView';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
@@ -39,8 +38,6 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
 
     const translateY = useRef(new Animated.Value(SHEET_HEIGHT)).current;
     const backdropOpacity = useRef(new Animated.Value(0)).current;
-
-    const proverRef = useRef(null);
 
     const openSearch = () => {
         setIsSearchActive(true);
@@ -177,7 +174,7 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                 if (cachedId) setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === cachedId));
 
                 const token = await SecureStore.getItemAsync('jwt_token');
-                const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/`, {
+                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (response.ok) {
@@ -214,7 +211,7 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
     const handleAccept = async () => {
         setIsConfirmModalVisible(false);
         if (!executeClaim) return;
-        const result = await executeClaim(selectedTransfer, proverRef);
+        const result = await executeClaim(selectedTransfer);
         if (result?.success) setSelectedTransfer(null);
     };
 
@@ -351,7 +348,7 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                 </View>
             </Modal>
 
-            <ZkProverWebView ref={proverRef} />
+        
         </>
     );
 }

@@ -40,7 +40,7 @@ contract ZkPrivacyExchange {
         bytes calldata encryptedReceiverData
     ) external {
         require(verifier.verifyProof(_pA, _pB, _pC, pubSignals), "Invalid Groth16 proof");
-        require(pubSignals[5] == stateRoot, "Root mismatch");
+        require(pubSignals[6] == stateRoot, "Root mismatch");
 
         uint256 newRoot = pubSignals[0];
         uint256 senderId = pubSignals[1];

@@ -1,3 +1,5 @@
+//to do: use database and cloud sources to get the images and make the avatar options a separate component
+
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import {
     View, TouchableOpacity, StyleSheet, Image, Platform,
@@ -36,7 +38,7 @@ export function AccountHeader() {
                 if (cachedId) setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === cachedId));
 
                 const token = await SecureStore.getItemAsync('jwt_token');
-                const response = await fetch(`http://100.126.72.9:8088/api/gateway/metadata/`, {
+                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
                 if (response.ok) {
@@ -52,7 +54,7 @@ export function AccountHeader() {
     }, [user?.id]);
 
     const handleCameraPress = () => {
-        console.log("Deschide camera pentru scanare QR...");
+        console.log("To implement: Open QR code camera...");
     };
 
     const openSearch = () => {
