@@ -101,10 +101,10 @@ export function AssetsList({ data }) {
 }
 
 const styles = StyleSheet.create({
-    container: { paddingHorizontal: 24, marginBottom: 32 },
+    container: { paddingHorizontal: 24, marginBottom: 32, paddingTop: 16 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-    headerTitle: { color: 'white', fontWeight: '600', fontSize: 18 },
-    seeAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500' },
+    headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 14, letterSpacing: 1.1, },
+    seeAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500',letterSpacing: 1.1 },
     list: { gap: 12 },
     assetItem: { borderRadius: 12, backgroundColor: 'rgba(26, 41, 66, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.3)', overflow: 'hidden' },
     touchableContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 },
@@ -115,5 +115,5 @@ const styles = StyleSheet.create({
     assetName: { color: 'white', fontWeight: '500', fontSize: 14 },
     assetAmount: { color: '#8A95A7', fontSize: 12, marginTop: 2 },
     rightContent: { alignItems: 'flex-end' },
-    assetValue: { color: 'white', fontWeight: '500', fontSize: 14 }
+    assetValue: { color: 'white', fontWeight: '500', fontSize: 14 },
 });

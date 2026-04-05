@@ -13,7 +13,7 @@ import { WalletCache } from '../components/WalletCache';
 import { useScrollHandler } from "../assets/hooks/useHooksHandler";
 import { useLivePrices } from '../components/useLivePrices';
 import { usePortfolioStats } from "../assets/hooks/usePortfolioStats";
-
+import { StatsBar } from '../components/PortofolioComponents/Statsbar';
 const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
 
 export default function PortfolioDashboard() {
@@ -120,7 +120,7 @@ export default function PortfolioDashboard() {
             >
                 <Animated.View style={{ opacity: fadeAnim }}>
                     <ValueCard data={{...portfolioStats, usdBalance: rawAssetsData.usd}} />
-                    <QuickActions />
+                    <StatsBar data={{...portfolioStats, usdBalance: rawAssetsData.usd}} />
                 </Animated.View>
 
                 <AssetsList data={portfolioStats} />

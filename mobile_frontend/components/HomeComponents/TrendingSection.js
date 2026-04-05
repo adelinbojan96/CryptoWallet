@@ -83,15 +83,12 @@ const styles = StyleSheet.create({
         paddingHorizontal: 24,
         marginBottom: 16,
     },
-    headerTitle: {
-        color: 'white',
-        fontWeight: '600',
-        fontSize: 18,
-    },
+    headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 14, letterSpacing: 1.1, },
     seeAllText: {
         color: '#C8E62E',
         fontSize: 14,
         fontWeight: '500',
+        letterSpacing: 1.1,
     },
     scrollContent: {
         paddingHorizontal: 24,

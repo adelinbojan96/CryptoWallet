@@ -5,7 +5,6 @@ import subprocess
 import json
 import uuid
 import os
-import traceback
 
 app = FastAPI()
 
@@ -42,34 +41,22 @@ async def generate_proof(data: TradeData):
     pub_file = f"public_{req_id}.json"
 
     try:
-        input_json_str = data.model_dump_json(indent=2) if hasattr(data, 'model_dump_json') else data.json(indent=2)
-
-        print("\n====== DEBUG INPUT JSON ======", flush=True)
-        print(input_json_str, flush=True)
-        print("==============================\n", flush=True)
-
         with open(input_file, "w") as f:
             f.write(data.model_dump_json() if hasattr(data, 'model_dump_json') else data.json())
 
         for required_file in ["generate_witness.js", "trade.wasm", "trade_final.zkey"]:
             if not os.path.exists(required_file):
-                raise FileNotFoundError(f"LIPSESTE FISIERUL: {required_file} din container!")
+                raise FileNotFoundError(f"Missing file: {required_file}")
 
-        try:
-            subprocess.run(
-                ["node", "generate_witness.js", "trade.wasm", input_file, wtns_file],
-                check=True, capture_output=True, text=True
-            )
-        except subprocess.CalledProcessError as e:
-            raise Exception(f"Eroare la generate_witness.js:\n{e.stderr}\n{e.stdout}")
+        subprocess.run(
+            ["node", "generate_witness.js", "trade.wasm", input_file, wtns_file],
+            check=True, capture_output=True, text=True
+        )
 
-        try:
-            subprocess.run(
-                ["snarkjs", "groth16", "prove", "trade_final.zkey", wtns_file, proof_file, pub_file],
-                check=True, capture_output=True, text=True
-            )
-        except subprocess.CalledProcessError as e:
-            raise Exception(f"Eroare la snarkjs prove:\n{e.stderr}\n{e.stdout}")
+        subprocess.run(
+            ["snarkjs", "groth16", "prove", "trade_final.zkey", wtns_file, proof_file, pub_file],
+            check=True, capture_output=True, text=True
+        )
 
         with open(proof_file, "r") as f:
             proof = json.load(f)
@@ -85,12 +72,4 @@ async def generate_proof(data: TradeData):
         }
 
     except Exception as e:
-        print("====== EROARE ZKP CALCULATOR ======", flush=True)
-        print(traceback.format_exc(), flush=True)
-        print("===================================", flush=True)
         raise HTTPException(status_code=500, detail=str(e))
-
-    finally:
-        for file_path in [input_file, wtns_file, proof_file, pub_file]:
-            if os.path.exists(file_path):
-                os.remove(file_path)

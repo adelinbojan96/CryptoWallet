@@ -236,11 +236,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         marginBottom: 24,
     },
-    headerTitle: {
-        color: 'white',
-        fontWeight: '700',
-        fontSize: 14,
-    },
+     headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 12, letterSpacing: 1.1, },
     tabsContainer: {
         flexDirection: 'row',
         gap: 8,

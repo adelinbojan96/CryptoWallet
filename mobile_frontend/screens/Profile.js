@@ -1,5 +1,5 @@
 import React, { useState, useContext, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
@@ -20,20 +20,17 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../components/AccountDetails';
 import * as SecureStore from "expo-secure-store";
 import { WalletService } from '../components/WalletService';
-
-const AVATAR_OPTIONS = [
-    { id: 'avatar1', source: require('../assets/profile_icons/lion.png') },
-    { id: 'avatar2', source: require('../assets/profile_icons/bear.png') },
-    { id: 'avatar3', source: require('../assets/profile_icons/deer.png') },
-    { id: 'avatar4', source: require('../assets/profile_icons/boar.png') },
-];
+import { useAvatars } from '../assets/hooks/useAvatars'; 
 
 export default function ProfileScreen() {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
+    const { avatars, loading: avatarsLoading } = useAvatars();
+
     const [loading, setLoading] = useState(true);
     const [isModalVisible, setModalVisible] = useState(false);
     const [selectedAvatar, setSelectedAvatar] = useState(null);
+    const [savedAvatarId, setSavedAvatarId] = useState(null);
 
     const [privateKey, setPrivateKey] = useState('');
     const [showPrivateKey, setShowPrivateKey] = useState(false);
@@ -46,6 +43,13 @@ export default function ProfileScreen() {
         isVerified: false,
         walletAddress: ''
     });
+
+    useEffect(() => {
+        if (savedAvatarId && avatars.length > 0) {
+            const found = avatars.find(a => a.id === savedAvatarId);
+            if (found) setSelectedAvatar(found);
+        }
+    }, [savedAvatarId, avatars]);
 
     useEffect(() => {
         const fetchExtraData = async () => {
@@ -90,8 +94,7 @@ export default function ProfileScreen() {
                     });
 
                     if (data.avatar_id) {
-                        const savedAvatar = AVATAR_OPTIONS.find(a => a.id === data.avatar_id);
-                        if (savedAvatar) setSelectedAvatar(savedAvatar);
+                        setSavedAvatarId(data.avatar_id);
                     }
                 }
             } catch (error) {
@@ -204,13 +207,26 @@ export default function ProfileScreen() {
 
     const handleSelectAvatar = (avatar) => {
         setSelectedAvatar(avatar);
+        setSavedAvatarId(avatar.id);
         setModalVisible(false);
         updateAvatarOnServer(avatar.id);
     };
 
-    const handleRemoveAvatar = () => {
+    const handleRemoveAvatar = async () => {
         setSelectedAvatar(null);
+        setSavedAvatarId(null);
         setModalVisible(false);
+
+        if (user?.id) {
+            const cacheKey = `user_avatar_${user.id}`;
+            try {
+                await AsyncStorage.removeItem(cacheKey);
+            } catch (e) {
+                console.error("Failed to clear avatar cache", e);
+            }
+        }
+
+        updateAvatarOnServer('');
     };
 
     const handleDeleteAccount = () => {
@@ -238,7 +254,7 @@ export default function ProfileScreen() {
                     <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.avatarWrapper}>
                         <View style={styles.avatarContainer}>
                             {selectedAvatar ? (
-                                <Image source={selectedAvatar.source} style={{ width: 104, height: 104, borderRadius: 52 }} />
+                                <Image source={{ uri: selectedAvatar.url }} style={{ width: 104, height: 104, borderRadius: 52 }} />
                             ) : (
                                 <User color="#C8E62E" size={48} />
                             )}
@@ -331,17 +347,23 @@ export default function ProfileScreen() {
                 <Pressable style={styles.modalOverlay} onPress={() => setModalVisible(false)}>
                     <View style={styles.modalContent}>
                         <Text style={styles.modalTitle}>Choose Avatar</Text>
-                        <FlatList
-                            data={AVATAR_OPTIONS}
-                            horizontal
-                            showsHorizontalScrollIndicator={false}
-                            keyExtractor={(item) => item.id}
-                            renderItem={({ item }) => (
-                                <TouchableOpacity onPress={() => handleSelectAvatar(item)}>
-                                    <Image source={item.source} style={styles.avatarOption} />
-                                </TouchableOpacity>
-                            )}
-                        />
+                        
+                        {avatarsLoading ? (
+                            <ActivityIndicator size="large" color="#C8E62E" style={{ marginVertical: 20 }} />
+                        ) : (
+                            <FlatList
+                                data={avatars}
+                                horizontal
+                                showsHorizontalScrollIndicator={false}
+                                keyExtractor={(item) => item.id}
+                                renderItem={({ item }) => (
+                                    <TouchableOpacity onPress={() => handleSelectAvatar(item)}>
+                                        <Image source={{ uri: item.url }} style={styles.avatarOption} />
+                                    </TouchableOpacity>
+                                )}
+                            />
+                        )}
+
                         {selectedAvatar && (
                             <TouchableOpacity style={styles.removeAvatarButton} onPress={handleRemoveAvatar}>
                                 <Text style={styles.removeAvatarText}>Remove Avatar</Text>
@@ -373,20 +395,6 @@ const styles = StyleSheet.create({
         fontSize: 21,
         fontWeight: '600',
         color: 'white',
-    },
-    editButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#C8E62E',
-        paddingHorizontal: 11,
-        paddingVertical: 7,
-        borderRadius: 7,
-        gap: 6,
-    },
-    editButtonText: {
-        color: '#0F1B2D',
-        fontWeight: 'bold',
-        fontSize: 13,
     },
     content: {
         padding: 15,
@@ -426,17 +434,6 @@ const styles = StyleSheet.create({
         color: 'white',
         marginTop: 15,
     },
-    emailContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginTop: 7,
-        gap: 7,
-    },
-    email: {
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        color: '#94A3B8',
-        fontSize: 13,
-    },
     memberBadge: {
         flexDirection: 'row',
         alignItems: 'center',
@@ -456,40 +453,6 @@ const styles = StyleSheet.create({
     memberDate: {
         color: '#C8E62E',
         fontWeight: 'bold',
-    },
-    statsContainer: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginTop: 7,
-        gap: 11,
-    },
-    statCard: {
-        flex: 1,
-        backgroundColor: '#1A2942',
-        padding: 15,
-        borderRadius: 15,
-        alignItems: 'center',
-        borderWidth: 1,
-        borderColor: 'rgba(42, 59, 85, 0.5)',
-    },
-    statIconWrapper: {
-        width: 37,
-        height: 37,
-        borderRadius: 19,
-        backgroundColor: 'rgba(200, 230, 46, 0.2)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginBottom: 7,
-    },
-    statValue: {
-        fontSize: 19,
-        fontWeight: 'bold',
-        color: 'white',
-    },
-    statLabel: {
-        fontSize: 11,
-        color: '#94A3B8',
-        marginTop: 4,
     },
     card: {
         backgroundColor: '#1A2942',

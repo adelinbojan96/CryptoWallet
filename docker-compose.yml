@@ -67,7 +67,6 @@ services:
     command: >
       bash -c "rabbitmq-plugins enable --offline rabbitmq_web_stomp && rabbitmq-server"
 
-
   zkp-calculator:
     build: ./zkp_calculator_backend
     ports:

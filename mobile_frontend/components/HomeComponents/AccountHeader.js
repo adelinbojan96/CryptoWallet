@@ -9,23 +9,20 @@ import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
+import { useAvatars } from '../../assets/hooks/useAvatars';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
 const DISMISS_THRESHOLD = SHEET_HEIGHT * 0.3;
 const DISMISS_VELOCITY = 0.8;
 
-const AVATAR_OPTIONS = [
-    { id: 'avatar1', source: require('../../assets/profile_icons/lion.png') },
-    { id: 'avatar2', source: require('../../assets/profile_icons/bear.png') },
-    { id: 'avatar3', source: require('../../assets/profile_icons/deer.png') },
-    { id: 'avatar4', source: require('../../assets/profile_icons/boar.png') },
-];
-
 export function AccountHeader({ notifications, hasUnread, clearNotifications, markAsRead, executeClaim }) {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
+    
+    const { avatars } = useAvatars();
     const [selectedAvatar, setSelectedAvatar] = useState(null);
+    
     const [isListModalVisible, setIsListModalVisible] = useState(false);
     const [isConfirmModalVisible, setIsConfirmModalVisible] = useState(false);
     const [selectedTransfer, setSelectedTransfer] = useState(null);
@@ -167,11 +164,11 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
 
     useEffect(() => {
         const fetchAvatar = async () => {
-            if (!user?.id) return;
+            if (!user?.id || avatars.length === 0) return;
             const cacheKey = `user_avatar_${user.id}`;
             try {
                 const cachedId = await AsyncStorage.getItem(cacheKey);
-                if (cachedId) setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === cachedId));
+                if (cachedId) setSelectedAvatar(avatars.find(a => a.id === cachedId));
 
                 const token = await SecureStore.getItemAsync('jwt_token');
                 const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
@@ -180,14 +177,14 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                 if (response.ok) {
                     const data = await response.json();
                     if (data.avatar_id) {
-                        setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === data.avatar_id));
+                        setSelectedAvatar(avatars.find(a => a.id === data.avatar_id));
                         await AsyncStorage.setItem(cacheKey, data.avatar_id);
                     }
                 }
             } catch (e) {}
         };
         fetchAvatar();
-    }, [user?.id]);
+    }, [user?.id, avatars]);
 
     const handleOpenActivity = () => {
         openSheet();
@@ -226,7 +223,7 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                         <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
                             <View style={styles.avatarContainer}>
                                 {selectedAvatar ? (
-                                    <Image source={selectedAvatar.source} style={{ width: 45, height: 45, borderRadius: 30 }} />
+                                    <Image source={{ uri: selectedAvatar.url }} style={{ width: 45, height: 45, borderRadius: 30 }} />
                                 ) : (
                                     <User color="#C8E62E" size={20} />
                                 )}
@@ -347,8 +344,6 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                     </View>
                 </View>
             </Modal>
-
-        
         </>
     );
 }
@@ -537,7 +532,6 @@ const styles = StyleSheet.create({
         fontWeight: 'bold',
         color: '#C8E62E',
         marginBottom: 15,
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'Farah',
         letterSpacing: 1,
         textAlign: 'center',
     },
@@ -545,7 +539,6 @@ const styles = StyleSheet.create({
         color: '#ece5e5',
         fontSize: 14,
         lineHeight: 22,
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
         textAlign: 'center',
         marginBottom: 30,
     },
@@ -568,7 +561,6 @@ const styles = StyleSheet.create({
         color: '#d4ff00',
         fontSize: 16,
         fontWeight: 'bold',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     },
     yesButton: {
         flex: 1,
@@ -582,6 +574,5 @@ const styles = StyleSheet.create({
         color: '#0f1729',
         fontSize: 16,
         fontWeight: 'bold',
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
     }
 });

@@ -114,8 +114,8 @@ export function RecentTransactions() {
 const styles = StyleSheet.create({
     container: { paddingHorizontal: 24, paddingBottom: 96 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-    headerTitle: { color: 'white', fontWeight: '600', fontSize: 18 },
-    viewAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500' },
+    headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 14, letterSpacing: 1.1, },
+    viewAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500', letterSpacing: 1.1 },
     list: { gap: 12 },
     transactionItem: { borderRadius: 12, backgroundColor: 'rgba(26, 41, 66, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.3)', overflow: 'hidden' },
     touchableContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 },

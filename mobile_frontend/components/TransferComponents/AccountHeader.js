@@ -1,5 +1,3 @@
-//to do: use database and cloud sources to get the images and make the avatar options a separate component
-
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import {
     View, TouchableOpacity, StyleSheet, Image, Platform,
@@ -10,17 +8,17 @@ import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
-
-const AVATAR_OPTIONS = [
-    { id: 'avatar1', source: require('../../assets/profile_icons/lion.png') },
-    { id: 'avatar2', source: require('../../assets/profile_icons/bear.png') },
-    { id: 'avatar3', source: require('../../assets/profile_icons/deer.png') },
-    { id: 'avatar4', source: require('../../assets/profile_icons/boar.png') },
-];
+import { useAvatars } from '../../assets/hooks/useAvatars';
+const AVATAR_SIZE   = 45;
+const AVATAR_RADIUS = AVATAR_SIZE / 2;
+const GLASS_BG      = 'rgba(26, 41, 66, 0.35)';
+const GLASS_BORDER  = 'rgba(42, 59, 85, 0.35)';
 
 export function AccountHeader() {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
+    
+    const { avatars } = useAvatars();
     const [selectedAvatar, setSelectedAvatar] = useState(null);
 
     const [isSearchActive, setIsSearchActive] = useState(false);
@@ -31,27 +29,36 @@ export function AccountHeader() {
 
     useEffect(() => {
         const fetchAvatar = async () => {
-            if (!user?.id) return;
+    
+            if (!user?.id || avatars.length === 0) return;
+            
             const cacheKey = `user_avatar_${user.id}`;
             try {
                 const cachedId = await AsyncStorage.getItem(cacheKey);
-                if (cachedId) setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === cachedId));
+                // Look for the avatar in the remote list provided by the hook
+                if (cachedId) {
+                    setSelectedAvatar(avatars.find(a => a.id === cachedId));
+                }
 
                 const token = await SecureStore.getItemAsync('jwt_token');
                 const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
                     headers: { 'Authorization': `Bearer ${token}` }
                 });
+
                 if (response.ok) {
                     const data = await response.json();
                     if (data.avatar_id) {
-                        setSelectedAvatar(AVATAR_OPTIONS.find(a => a.id === data.avatar_id));
+                        const cloudAvatar = avatars.find(a => a.id === data.avatar_id);
+                        setSelectedAvatar(cloudAvatar);
                         await AsyncStorage.setItem(cacheKey, data.avatar_id);
                     }
                 }
-            } catch (e) {}
+            } catch (e) {
+                console.error("Header avatar fetch error:", e);
+            }
         };
         fetchAvatar();
-    }, [user?.id]);
+    }, [user?.id, avatars]); // Re-run when avatars list finishes loading
 
     const handleCameraPress = () => {
         console.log("To implement: Open QR code camera...");
@@ -121,7 +128,7 @@ export function AccountHeader() {
                         <View style={styles.avatarContainer}>
                             {selectedAvatar ? (
                                 <Image
-                                    source={selectedAvatar.source}
+                                    source={{ uri: selectedAvatar.url }}
                                     style={{ width: 45, height: 45, borderRadius: 20 }}
                                 />
                             ) : (
@@ -172,6 +179,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 20,
+        paddingTop: 20,
         paddingBottom: 20,
         marginHorizontal: -20,
     },
@@ -187,15 +195,20 @@ const styles = StyleSheet.create({
         zIndex: 3,
     },
     avatarContainer: {
-        width: 45,
-        height: 45,
-        borderRadius: 20,
-        backgroundColor: '#1A2942',
+        width: AVATAR_SIZE,
+        height: AVATAR_SIZE,
+        borderRadius: AVATAR_RADIUS,
+        backgroundColor: GLASS_BG,
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: 1,
-        borderColor: '#2A3B55',
+        borderColor: GLASS_BORDER,
         overflow: 'hidden',
+    },
+    avatarImage: {
+        width: AVATAR_SIZE,
+        height: AVATAR_SIZE,
+        borderRadius: AVATAR_RADIUS,
     },
     searchBarContainer: {
         position: 'absolute',
