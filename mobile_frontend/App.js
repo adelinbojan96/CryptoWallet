@@ -16,8 +16,9 @@ import Profile from "./screens/Profile";
 import CoinView from "./screens/CoinView";
 import AllAssets from "./components/PortofolioComponents/AllAssets";
 import TransferScreen from "./screens/TransferScreen";
+import QRScanner from "./components/TransferComponents/QRScanner";
+import QRCodeDisplay from "./components/HomeComponents/QRCodeDisplay";
 import { WalletService } from "./components/WalletService";
-
 
 import { TextEncoder, TextDecoder } from 'text-encoding';
 if (typeof global.TextEncoder === 'undefined') {
@@ -121,6 +122,8 @@ export default function App() {
                         <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
                         <Stack.Screen name="Profile" component={Profile} />
                         <Stack.Screen name="CoinView" component={CoinView} />
+                        <Stack.Screen name="QRScanner" component={QRScanner} />
+                        <Stack.Screen name="QRCodeDisplay" component={QRCodeDisplay} />
                     </Stack.Group>
 
                     <Stack.Group

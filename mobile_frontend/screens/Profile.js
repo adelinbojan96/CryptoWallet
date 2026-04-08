@@ -1,6 +1,7 @@
 import React, { useState, useContext, useEffect } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as Clipboard from 'expo-clipboard';
 
 import {
     Shield,
@@ -10,10 +11,11 @@ import {
     LogOut,
     Wallet,
     AlertTriangle,
-    Key,
     Eye,
-    EyeOff
+    EyeOff,
+    ChevronRight
 } from 'lucide-react-native';
+import { Octicons } from '@expo/vector-icons';
 
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -21,6 +23,8 @@ import { AuthContext } from '../components/AccountDetails';
 import * as SecureStore from "expo-secure-store";
 import { WalletService } from '../components/WalletService';
 import { useAvatars } from '../assets/hooks/useAvatars'; 
+
+const monoFont = Platform.OS === 'ios' ? 'Courier' : 'monospace';
 
 export default function ProfileScreen() {
     const navigation = useNavigation();
@@ -34,6 +38,7 @@ export default function ProfileScreen() {
 
     const [privateKey, setPrivateKey] = useState('');
     const [showPrivateKey, setShowPrivateKey] = useState(false);
+    const [showPublicKey, setShowPublicKey] = useState(false);
     const [keyTimer, setKeyTimer] = useState(0);
 
     const [userData, setUserData] = useState({
@@ -41,7 +46,8 @@ export default function ProfileScreen() {
         email: '...',
         memberSince: '...',
         isVerified: false,
-        walletAddress: ''
+        walletAddress: '',
+        publicKey: ''
     });
 
     useEffect(() => {
@@ -64,6 +70,8 @@ export default function ProfileScreen() {
                     return;
                 }
 
+                const walletInfo = await WalletService.getOrCreateWallet();
+
                 const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
                     method: 'GET',
                     headers: {
@@ -80,9 +88,7 @@ export default function ProfileScreen() {
                         try {
                             const decrypted = await WalletService.decryptL1Data(displayEmail);
                             displayEmail = decrypted.email || decrypted;
-                        } catch (decError) {
-                            console.log("Decryption failed", decError);
-                        }
+                        } catch (decError) {}
                     }
 
                     setUserData({
@@ -90,7 +96,8 @@ export default function ProfileScreen() {
                         email: displayEmail,
                         memberSince: data.memberSince || 'March 2026',
                         isVerified: data.isVerified !== undefined ? data.isVerified : true,
-                        walletAddress: data.wallet_address || ''
+                        walletAddress: data.wallet_address || '',
+                        publicKey: walletInfo.publicKey || ''
                     });
 
                     if (data.avatar_id) {
@@ -119,6 +126,29 @@ export default function ProfileScreen() {
         }
         return () => clearInterval(interval);
     }, [showPrivateKey, keyTimer]);
+
+    const handlePressPublicKey = () => {
+        if (!userData.publicKey) return;
+        
+        Alert.alert(
+            "Public Key",
+            userData.publicKey,
+            [
+                { 
+                    text: "Copy", 
+                    onPress: async () => {
+                        await Clipboard.setStringAsync(userData.publicKey);
+                        Alert.alert("Success", "Public Key copied to clipboard.");
+                    } 
+                },
+                { 
+                    text: showPublicKey ? "Hide Inline" : "Show Inline", 
+                    onPress: () => setShowPublicKey(!showPublicKey) 
+                },
+                { text: "Close", style: "cancel" }
+            ]
+        );
+    };
 
     const handleRevealPrivateKey = () => {
         if (showPrivateKey) {
@@ -176,7 +206,6 @@ export default function ProfileScreen() {
             }
         } catch (error) {
             Alert.alert("Error", "Could not open the email client.");
-            console.error("Mailto Error:", error);
         }
     };
 
@@ -200,9 +229,7 @@ export default function ProfileScreen() {
                 },
                 body: JSON.stringify({ avatar_id: avatarId })
             });
-        } catch (error) {
-            console.error("Failed to update avatar", error);
-        }
+        } catch (error) {}
     };
 
     const handleSelectAvatar = (avatar) => {
@@ -221,9 +248,7 @@ export default function ProfileScreen() {
             const cacheKey = `user_avatar_${user.id}`;
             try {
                 await AsyncStorage.removeItem(cacheKey);
-            } catch (e) {
-                console.error("Failed to clear avatar cache", e);
-            }
+            } catch (e) {}
         }
 
         updateAvatarOnServer('');
@@ -249,7 +274,7 @@ export default function ProfileScreen() {
 
     return (
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
-            <ScrollView contentContainerStyle={styles.content}>
+            <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
                 <View style={styles.profileHeader}>
                     <TouchableOpacity onPress={() => setModalVisible(true)} style={styles.avatarWrapper}>
                         <View style={styles.avatarContainer}>
@@ -276,33 +301,37 @@ export default function ProfileScreen() {
                 </View>
 
                 <View style={styles.card}>
-                    <Text style={styles.cardTitle}>Security</Text>
+                    <Text style={styles.cardTitle}>SECURITY PROTOCOLS</Text>
 
-                    <View style={styles.securityItem}>
+                    <TouchableOpacity 
+                        style={styles.securityItem} 
+                        onPress={handlePressPublicKey}
+                        activeOpacity={0.7}
+                    >
                         <View style={styles.securityRow}>
-                            <Shield color="#94A3B8" size={20} />
-                            <View style={styles.securityTextContainer}>
-                                <Text style={styles.securityItemTitle}>Password</Text>
-                                <View style={styles.securityLevelContainer}>
-                                    <Text style={styles.securityItemSub}>Security level</Text>
-                                    <View style={styles.securityBars}>
-                                        <View style={[styles.securityBar, { backgroundColor: '#EF4444' }]} />
-                                        <View style={[styles.securityBar, { backgroundColor: '#F59E0B' }]} />
-                                        <View style={[styles.securityBar, { backgroundColor: '#10B981' }]} />
-                                    </View>
-                                </View>
+                            <Octicons name="passkey-fill" color="#94A3B8" size={20} />
+                            <View style={[styles.securityTextContainer, { flex: 1 }]}>
+                                <Text style={styles.securityItemTitle}>PUBLIC KEY</Text>
+                                <Text 
+                                    style={styles.securityItemSub} 
+                                    numberOfLines={showPublicKey ? 0 : 1} 
+                                    ellipsizeMode="middle"
+                                >
+                                    {userData.publicKey || 'Initializing...'}
+                                </Text>
                             </View>
+                            {!showPublicKey && <ChevronRight size={16} color="rgba(148, 163, 184, 0.4)" />}
                         </View>
-                    </View>
+                    </TouchableOpacity>
 
                     <View style={[styles.securityItem, { flexDirection: 'column', alignItems: 'stretch' }]}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                             <View style={styles.securityRow}>
-                                <Key color="#94A3B8" size={20} />
+                                <Octicons name="key" color="#94A3B8" size={20} />
                                 <View style={styles.securityTextContainer}>
-                                    <Text style={styles.securityItemTitle}>Private Key</Text>
+                                    <Text style={styles.securityItemTitle}>PRIVATE KEY</Text>
                                     <Text style={styles.securityItemSub}>
-                                        {showPrivateKey ? `Hiding in ${keyTimer}s` : 'Stored securely on device'}
+                                        {showPrivateKey ? `Hiding in ${keyTimer}s` : 'Vault Secured'}
                                     </Text>
                                 </View>
                             </View>
@@ -321,24 +350,30 @@ export default function ProfileScreen() {
                     </View>
                 </View>
 
-                <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('WalletSettings')}>
-                    <Wallet color="#94A3B8" size={20} />
-                    <Text style={styles.actionButtonText}>Wallet Settings</Text>
+                <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('WalletSettings')} activeOpacity={0.7}>
+                    <View style={styles.actionInner}>
+                        <Wallet color="#C8E62E" size={20} />
+                        <Text style={styles.actionButtonText}>Wallet Settings</Text>
+                    </View>
+                    <ChevronRight size={18} color="#8A95A7" />
                 </TouchableOpacity>
 
-                <TouchableOpacity style={styles.actionButton} onPress={handleSendEmail}>
-                    <Mail color="#94A3B8" size={20} />
-                    <Text style={styles.actionButtonText}>Send a message to us via e-mail</Text>
+                <TouchableOpacity style={styles.actionButton} onPress={handleSendEmail} activeOpacity={0.7}>
+                    <View style={styles.actionInner}>
+                        <Mail color="#C8E62E" size={20} />
+                        <Text style={styles.actionButtonText}>Support Request</Text>
+                    </View>
+                    <ChevronRight size={18} color="#8A95A7" />
                 </TouchableOpacity>
 
                 <View style={styles.dangerZone}>
                     <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
                         <LogOut color="#EF4444" size={20} />
-                        <Text style={styles.logoutButtonText}>Logout From Session</Text>
+                        <Text style={styles.logoutButtonText}>TERMINATE SESSION</Text>
                     </TouchableOpacity>
                     <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
                         <AlertTriangle color="#FF0000" size={20} />
-                        <Text style={styles.deleteButtonText}>Permanently Delete Account</Text>
+                        <Text style={styles.deleteButtonText}>REMOVE ACCOUNT</Text>
                     </TouchableOpacity>
                 </View>
             </ScrollView>
@@ -346,7 +381,7 @@ export default function ProfileScreen() {
             <Modal visible={isModalVisible} transparent animationType="fade">
                 <Pressable style={styles.modalOverlay} onPress={() => setModalVisible(false)}>
                     <View style={styles.modalContent}>
-                        <Text style={styles.modalTitle}>Choose Avatar</Text>
+                        <Text style={styles.modalTitle}>CHOOSE IDENTITY AVATAR</Text>
                         
                         {avatarsLoading ? (
                             <ActivityIndicator size="large" color="#C8E62E" style={{ marginVertical: 20 }} />
@@ -366,7 +401,7 @@ export default function ProfileScreen() {
 
                         {selectedAvatar && (
                             <TouchableOpacity style={styles.removeAvatarButton} onPress={handleRemoveAvatar}>
-                                <Text style={styles.removeAvatarText}>Remove Avatar</Text>
+                                <Text style={styles.removeAvatarText}>REMOVE AVATAR</Text>
                             </TouchableOpacity>
                         )}
                     </View>
@@ -380,24 +415,9 @@ const styles = StyleSheet.create({
     container: {
         flex: 1,
         backgroundColor: '#0F1B2D',
-        paddingTop: 10,
-    },
-    header: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingHorizontal: 15,
-        paddingVertical: 15,
-        borderBottomWidth: 1,
-        borderBottomColor: '#1A2942',
-    },
-    headerTitle: {
-        fontFamily: 'monospace',
-        fontSize: 21,
-        fontWeight: '600',
-        color: 'white',
     },
     content: {
-        padding: 15,
+        padding: 24,
     },
     profileHeader: {
         alignItems: 'center',
@@ -428,89 +448,80 @@ const styles = StyleSheet.create({
         borderColor: '#0F1B2D',
     },
     name: {
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        fontSize: 22,
+        fontFamily: monoFont,
+        fontSize: 20,
         fontWeight: 'bold',
         color: 'white',
         marginTop: 15,
+        letterSpacing: 1,
     },
     memberBadge: {
         flexDirection: 'row',
         alignItems: 'center',
-        backgroundColor: 'rgba(200, 230, 46, 0.1)',
+        backgroundColor: 'rgba(200, 230, 46, 0.05)',
         paddingHorizontal: 15,
         paddingVertical: 7,
         borderRadius: 22,
         marginTop: 15,
         borderWidth: 1,
-        borderColor: 'rgba(200, 230, 46, 0.3)',
+        borderColor: 'rgba(200, 230, 46, 0.2)',
         gap: 7,
     },
     memberText: {
-        color: '#CBD5E1',
-        fontSize: 13,
+        color: '#8A95A7',
+        fontSize: 12,
+        fontFamily: monoFont,
     },
     memberDate: {
         color: '#C8E62E',
         fontWeight: 'bold',
     },
     card: {
-        backgroundColor: '#1A2942',
-        padding: 19,
-        borderRadius: 15,
-        marginTop: 19,
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
+        padding: 20,
+        borderRadius: 24,
+        marginTop: 10,
         borderWidth: 1,
-        borderColor: 'rgba(42, 59, 85, 0.5)',
+        borderColor: 'rgba(42, 59, 85, 0.35)',
     },
     cardTitle: {
-        fontFamily: 'monospace',
-        fontSize: 15,
+        fontFamily: monoFont,
+        fontSize: 12,
         fontWeight: '600',
-        color: 'white',
-        marginBottom: 7,
+        color: '#64748B',
+        marginBottom: 12,
+        letterSpacing: 1.1,
     },
     securityItem: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'space-between',
-        backgroundColor: '#0F1B2D',
-        padding: 15,
-        borderRadius: 11,
-        marginTop: 11,
+        backgroundColor: 'rgba(15, 27, 45, 0.5)',
+        padding: 16,
+        borderRadius: 16,
+        marginBottom: 12,
         borderWidth: 1,
-        borderColor: 'rgba(42, 59, 85, 0.5)',
+        borderColor: 'rgba(42, 59, 85, 0.35)',
     },
     securityRow: {
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 11,
+        gap: 12,
     },
     securityTextContainer: {
         gap: 4,
     },
     securityItemTitle: {
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
-        color: 'white',
-        fontSize: 13,
-        fontWeight: '500',
-    },
-    securityLevelContainer: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 7,
+        fontFamily: monoFont,
+        color: '#FFFFFF',
+        fontSize: 12,
+        fontWeight: '600',
+        letterSpacing: 1,
     },
     securityItemSub: {
-        color: '#94A3B8',
+        color: '#8A95A7',
         fontSize: 11,
-    },
-    securityBars: {
-        flexDirection: 'row',
-        gap: 4,
-    },
-    securityBar: {
-        width: 15,
-        height: 4,
-        borderRadius: 2,
+        fontFamily: monoFont,
     },
     dots: {
         color: '#64748B',
@@ -521,91 +532,101 @@ const styles = StyleSheet.create({
         marginTop: 16,
         padding: 12,
         backgroundColor: 'rgba(0, 0, 0, 0.2)',
-        borderRadius: 8,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: 'rgba(239, 68, 68, 0.3)',
     },
     revealedKeyText: {
         color: '#EF4444',
-        fontFamily: 'monospace',
-        fontSize: 12,
-        letterSpacing: 1,
+        fontFamily: monoFont,
+        fontSize: 11,
         textAlign: 'center'
     },
     actionButton: {
         flexDirection: 'row',
         alignItems: 'center',
-        justifyContent: 'flex-start',
-        backgroundColor: '#1A2942',
-        padding: 15,
-        borderRadius: 15,
-        marginTop: 19,
+        justifyContent: 'space-between',
+        backgroundColor: 'rgba(26, 41, 66, 0.35)',
+        padding: 18,
+        borderRadius: 16,
+        marginTop: 16,
         borderWidth: 1,
-        borderColor: 'rgba(42, 59, 85, 0.5)',
+        borderColor: 'rgba(42, 59, 85, 0.35)',
+    },
+    actionInner: {
+        flexDirection: 'row',
+        alignItems: 'center',
         gap: 12,
     },
     actionButtonText: {
         color: 'white',
-        fontSize: 15,
-        fontWeight: '500',
+        fontSize: 14,
+        fontWeight: '600',
+        fontFamily: monoFont,
     },
     dangerZone: {
-        marginTop: 20,
-        marginBottom: 30,
+        marginTop: 32,
+        marginBottom: 40,
         gap: 12,
     },
     logoutButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(239, 68, 68, 0.08)',
-        padding: 15,
-        borderRadius: 15,
+        backgroundColor: 'rgba(239, 68, 68, 0.05)',
+        padding: 16,
+        borderRadius: 16,
         gap: 11,
         borderWidth: 1,
         borderColor: 'rgba(239, 68, 68, 0.2)',
     },
     logoutButtonText: {
         color: '#EF4444',
-        fontSize: 15,
-        fontWeight: '600',
+        fontSize: 13,
+        fontWeight: 'bold',
+        fontFamily: monoFont,
+        letterSpacing: 1,
     },
     deleteButton: {
         flexDirection: 'row',
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(255, 0, 0, 0.15)',
-        padding: 15,
-        borderRadius: 15,
+        backgroundColor: 'rgba(255, 0, 0, 0.1)',
+        padding: 16,
+        borderRadius: 16,
         gap: 11,
-        borderWidth: 2,
-        borderColor: 'rgba(255, 0, 0, 0.5)',
+        borderWidth: 1,
+        borderColor: 'rgba(255, 0, 0, 0.3)',
     },
     deleteButtonText: {
         color: '#FF3B30',
-        fontSize: 16,
-        letterSpacing: 0.5,
+        fontSize: 13,
+        fontWeight: 'bold',
+        fontFamily: monoFont,
+        letterSpacing: 1,
     },
     modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.6)',
+        backgroundColor: 'rgba(0, 0, 0, 0.8)',
         justifyContent: 'center',
         alignItems: 'center',
     },
     modalContent: {
         backgroundColor: '#1A2942',
         padding: 24,
-        borderRadius: 16,
-        width: '85%',
+        borderRadius: 24,
+        width: '90%',
         alignItems: 'center',
         borderWidth: 1,
         borderColor: '#C8E62E',
     },
     modalTitle: {
         color: '#FFFFFF',
-        fontSize: 18,
-        fontWeight: '600',
-        marginBottom: 20,
+        fontSize: 14,
+        fontWeight: 'bold',
+        marginBottom: 24,
+        fontFamily: monoFont,
+        letterSpacing: 1,
     },
     avatarOption: {
         width: 70,
@@ -617,16 +638,18 @@ const styles = StyleSheet.create({
         borderColor: '#C8E62E',
     },
     removeAvatarButton: {
-        marginTop: 20,
-        paddingVertical: 10,
-        paddingHorizontal: 20,
+        marginTop: 24,
+        paddingVertical: 12,
+        paddingHorizontal: 24,
         backgroundColor: 'rgba(239, 68, 68, 0.1)',
-        borderRadius: 8,
+        borderRadius: 12,
         borderWidth: 1,
         borderColor: 'rgba(239, 68, 68, 0.5)',
     },
     removeAvatarText: {
         color: '#EF4444',
         fontWeight: 'bold',
+        fontFamily: monoFont,
+        fontSize: 12,
     }
 });

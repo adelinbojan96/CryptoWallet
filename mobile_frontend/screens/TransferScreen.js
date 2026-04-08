@@ -9,6 +9,7 @@ import { Send, Shield, Clipboard, ChevronDown, Coins, QrCode, Search, X } from '
 import * as ExpoClipboard from 'expo-clipboard';
 import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
+import { useNavigation } from "@react-navigation/native";
 import { AuthContext } from '../components/AccountDetails';
 import { WalletService } from '../components/WalletService';
 import { BackgroundOrbs } from '../components/TransferComponents/BackgroundOrbs';
@@ -25,7 +26,8 @@ const RECENT_CONTACTS = [
     { name: "Linut",     source: require('../assets/profile_icons/deer.png'),  address: "0x4464A83d08D8aA3217e5561948cbc5f3Fdd474d5" },
 ];
 
-export default function TransferScreen() {
+export default function TransferScreen({ route }) {
+    const navigation = useNavigation();
     const { user } = useContext(AuthContext);
     const { assets, isLoading: isLoadingAssets } = useWalletBalances(user);
     const availableAssets = assets.filter(a => a.balance > 0);
@@ -47,6 +49,13 @@ export default function TransferScreen() {
     const searchInputRef = useRef(null);
 
     const { handleScroll } = useScrollHandler();
+
+    useEffect(() => {
+        if (route.params?.scannedAddress) {
+            handleAddressChange(route.params.scannedAddress);
+            navigation.setParams({ scannedAddress: undefined });
+        }
+    }, [route.params?.scannedAddress]);
 
     useEffect(() => {
         if (availableAssets.length > 0 && !selectedAsset) {
@@ -108,6 +117,7 @@ export default function TransferScreen() {
     };
 
     const handleQrScan = () => {
+        navigation.navigate('QRScanner');
     };
 
     const handleMaxAmount = () => {

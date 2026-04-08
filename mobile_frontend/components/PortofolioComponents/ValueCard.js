@@ -5,8 +5,6 @@ import { useLivePrices } from '../useLivePrices';
 
 const screenWidth = Dimensions.get('window').width;
 
-// ─── helpers ─────────────────────────────────────────────────────────────────
-
 function formatUSD(n) {
     return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -22,7 +20,6 @@ function formatAbsUSD(n) {
     return '$' + abs.toFixed(2);
 }
 
-// Reduces array to `target` evenly-spaced points, always keeping first & last.
 function downsample(arr, target = 80) {
     if (arr.length <= target) return arr;
     const result = [];
@@ -33,20 +30,28 @@ function downsample(arr, target = 80) {
     return result;
 }
 
-// ─── ValueCard ───────────────────────────────────────────────────────────────
-
 export function ValueCard({ data }) {
     const livePricesMap = useLivePrices('ALL');
 
     const derived = useMemo(() => {
-        if (!data?.assets?.length) return null;
+        const currentTotal = data?.total_crypto_usd ?? 0;
+
+        if (!data?.assets || data.assets.length === 0) {
+            return { 
+                currentTotal, 
+                profitAbs: 0, 
+                profitPct: 0, 
+                isProfit: true, 
+                chartData: new Array(80).fill(0.0001), 
+                chartLabels: new Array(80).fill('') 
+            };
+        }
 
         const liveOf = (ticker) =>
             Object.values(livePricesMap).find(
                 (c) => c.symbol?.toLowerCase() === ticker?.toLowerCase(),
             );
 
-        // ── Build combined portfolio value sparkline (weighted by current balance) ──
         let maxLen = 0;
         data.assets.forEach((a) => {
             const len = liveOf(a.ticker)?.sparkline_in_7d?.price?.length ?? 0;
@@ -66,30 +71,27 @@ export function ValueCard({ data }) {
             });
         }
 
-        const currentTotal = data.total_crypto_usd ?? 0;
-
-        // Pin last point to live total so the chart always ends exactly at the displayed value.
         if (rawPrices.length > 0) rawPrices[rawPrices.length - 1] = currentTotal;
         else rawPrices = [currentTotal, currentTotal];
 
-        // ── P&L vs. 7d ago (price-movement of current holdings only) ──
         const baseValue = rawPrices[0];
         const profitAbs = currentTotal - baseValue;
         const profitPct = baseValue !== 0 ? (profitAbs / baseValue) * 100 : 0;
         const isProfit  = profitAbs >= 0;
 
-        // ── Convert to delta series: shows P&L, not raw portfolio $ ──
         const deltaSeries = downsample(
             rawPrices.map((v) => v - baseValue),
             80,
         );
 
-        // chart-kit clips values below 0 — shift the whole series up if needed.
         const minVal    = Math.min(...deltaSeries);
         const offset    = minVal < 0 ? Math.abs(minVal) : 0;
-        const chartData = deltaSeries.map((v) => Math.max(v + offset, 0));
+        let chartData = deltaSeries.map((v) => Math.max(v + offset, 0));
 
-        // Pass empty labels — we render our own X-axis row below the chart.
+        const maxVal = Math.max(...chartData);
+        if (maxVal === 0) {
+            chartData = chartData.map(v => v + 0.0001);
+        }
         const chartLabels = new Array(chartData.length).fill('');
 
         return { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels };

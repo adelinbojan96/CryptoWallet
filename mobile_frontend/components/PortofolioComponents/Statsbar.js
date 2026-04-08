@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { useLivePrices } from '../useLivePrices';
 
 function CoinBadge({ imageUrl, ticker, color, size = 28 }) {
@@ -21,9 +22,13 @@ function CoinBadge({ imageUrl, ticker, color, size = 28 }) {
     );
 }
 
-function StatCard({ label, imageUrl, ticker, color, mainValue, mainColor, subValue }) {
+function StatCard({ label, imageUrl, ticker, color, mainValue, mainColor, subValue, onPress }) {
     return (
-        <View style={styles.statCard}>
+        <TouchableOpacity 
+            style={styles.statCard} 
+            onPress={onPress} 
+            activeOpacity={0.7}
+        >
             <Text style={styles.statLabel}>{label}</Text>
             
             <CoinBadge imageUrl={imageUrl} ticker={ticker} color={color} />
@@ -37,11 +42,12 @@ function StatCard({ label, imageUrl, ticker, color, mainValue, mainColor, subVal
                     <Text style={styles.subValue}>{subValue}</Text>
                 )}
             </View>
-        </View>
+        </TouchableOpacity>
     );
 }
 
 export function StatsBar({ data }) {
+    const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
 
     const derived = useMemo(() => {
@@ -52,14 +58,14 @@ export function StatsBar({ data }) {
                 (c) => c.symbol?.toLowerCase() === ticker?.toLowerCase(),
             );
 
-        
+        // Top Holding
         const topAsset = data.assets.reduce(
             (m, a) => (a.percentage > m.percentage ? a : m),
             data.assets[0],
         );
         const liveTop = liveOf(topAsset?.ticker);
 
-        
+        // Best 24H Performer
         const bestPerformer = data.assets.reduce((best, a) => {
             const cur  = liveOf(a.ticker)?.price_change_percentage_24h ?? -Infinity;
             const prev = liveOf(best?.ticker)?.price_change_percentage_24h ?? -Infinity;
@@ -69,7 +75,7 @@ export function StatsBar({ data }) {
         const liveBest   = liveOf(bestPerformer?.ticker);
         const bestChange = liveBest?.price_change_percentage_24h ?? 0;
 
-        
+        // Worst 24H Performer
         const worstPerformer = data.assets.reduce((worst, a) => {
             const cur  = liveOf(a.ticker)?.price_change_percentage_24h ?? Infinity;
             const prev = liveOf(worst?.ticker)?.price_change_percentage_24h ?? Infinity;
@@ -94,6 +100,13 @@ export function StatsBar({ data }) {
         worstPerformer, liveWorst, worstChange
     } = derived;
 
+    const handlePress = (assetMetadata, liveData) => {
+        if (!liveData) return;
+        navigation.navigate('CoinView', { 
+            coin: { ...liveData, ...assetMetadata } 
+        });
+    };
+
     return (
         <View style={styles.container}>
             <StatCard
@@ -106,6 +119,7 @@ export function StatsBar({ data }) {
                 subValue={'$' + (topAsset?.fiat_value ?? 0).toLocaleString('en-US', {
                     minimumFractionDigits: 2, maximumFractionDigits: 2,
                 })}
+                onPress={() => handlePress(topAsset, liveTop)}
             />
 
             <StatCard
@@ -115,6 +129,7 @@ export function StatsBar({ data }) {
                 color={bestPerformer?.color}
                 mainValue={(bestChange >= 0 ? '+' : '') + bestChange.toFixed(2) + '%'}
                 mainColor={bestChange >= 0 ? '#4ADE80' : '#F87171'}
+                onPress={() => handlePress(bestPerformer, liveBest)}
             />
 
             <StatCard
@@ -124,6 +139,7 @@ export function StatsBar({ data }) {
                 color={worstPerformer?.color}
                 mainValue={(worstChange >= 0 ? '+' : '') + worstChange.toFixed(2) + '%'}
                 mainColor={worstChange >= 0 ? '#4ADE80' : '#F87171'}
+                onPress={() => handlePress(worstPerformer, liveWorst)}
             />
         </View>
     );
@@ -136,7 +152,7 @@ const styles = StyleSheet.create({
         marginHorizontal: 16, 
         marginTop: 14,
         marginBottom: 8,
-        gap: 16, 
+        gap: 12, 
     },
     statCard: {
         flex: 1,

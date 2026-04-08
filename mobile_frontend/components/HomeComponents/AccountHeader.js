@@ -192,7 +192,7 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
     };
 
     const handleQrPress = () => {
-        console.log("QR Code Pressed");
+        navigation.navigate('QRCodeDisplay');
     };
 
     const handleNotifClick = (notif) => {

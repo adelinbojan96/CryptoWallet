@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing, DeviceEventEmitter } from 'react-native';
-import {Home, PieChart, ArrowLeftRight, UserIcon} from 'lucide-react-native';
+import { Home, PieChart, ArrowLeftRight, UserIcon } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
 
@@ -189,7 +189,6 @@ const styles = StyleSheet.create({
         justifyContent: 'flex-end',
         zIndex: 100,
     },
-    // ─── CHANGED: transparent nav background ───
     navBackground: {
         position: 'absolute',
         bottom: 0,
