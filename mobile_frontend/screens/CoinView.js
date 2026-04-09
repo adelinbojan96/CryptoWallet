@@ -519,17 +519,22 @@ const styles = StyleSheet.create({
 
     modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(0,0,0,0.75)',
+        backgroundColor: 'rgba(4, 10, 20, 0.65)',
         justifyContent: 'center',
         alignItems: 'center',
     },
     modalCard: {
         width: '85%',
-        backgroundColor: '#1A2942',
+        backgroundColor: 'rgba(20, 33, 58, 0.82)',
         padding: 28,
-        borderRadius: 20,
+        borderRadius: 24,
         borderWidth: 1,
-        borderColor: 'rgba(200,230,46,0.3)',
+        borderColor: 'rgba(255, 255, 255, 0.07)',
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 16 },
+        shadowOpacity: 0.6,
+        shadowRadius: 24,
+        elevation: 24,
     },
     modalText: {
         color: '#F1F5F9',

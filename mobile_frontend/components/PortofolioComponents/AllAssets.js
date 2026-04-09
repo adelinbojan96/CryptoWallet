@@ -3,7 +3,7 @@ import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 
 export default function AllAssetsScreen({ route }) {
     const { assets } = route.params || { assets: [] };

@@ -38,6 +38,7 @@
     "expo-status-bar": "~3.0.9",
     "expo-system-ui": "~6.0.9",
     "fernet": "^0.3.3",
+    "fuse.js": "^7.3.0",
     "lucide-react-native": "^0.563.0",
     "moti": "^0.27.2",
     "nativewind": "^2.0.11",

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useContext, useCallback } from 'rea
 import { Animated, ScrollView, View, ActivityIndicator, StyleSheet, DeviceEventEmitter } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { ValueCard } from '../components/PortofolioComponents/ValueCard';
-import { QuickActions } from '../components/PortofolioComponents/QuickActions';
+//import { QuickActions } from '../components/PortofolioComponents/QuickActions';
 import { AssetsList } from '../components/PortofolioComponents/AssetsList';
 import { RecentTransactions } from '../components/PortofolioComponents/RecentTransactions';
 import { BottomNav } from '../components/BottomNav';
@@ -11,7 +11,7 @@ import { WalletService } from '../components/WalletService';
 import { ethers } from 'ethers';
 import { WalletCache } from '../components/WalletCache';
 import { useScrollHandler } from "../assets/hooks/useHooksHandler";
-import { useLivePrices } from '../components/useLivePrices';
+import { useLivePrices } from '../assets/hooks/useLivePrices';
 import { usePortfolioStats } from "../assets/hooks/usePortfolioStats";
 import { StatsBar } from '../components/PortofolioComponents/Statsbar';
 const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;

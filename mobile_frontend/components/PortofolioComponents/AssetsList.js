@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Image } from 'react-native';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useNavigation } from '@react-navigation/native';
 
 export function AssetsList({ data }) {

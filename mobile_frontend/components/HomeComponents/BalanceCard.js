@@ -226,7 +226,7 @@ export function BalanceCard({ username, wallet_address }) {
 }
 
 const styles = StyleSheet.create({
-    container: { paddingHorizontal: 24, marginBottom: 32, alignItems: 'center' },
+    container: { paddingHorizontal: 24, marginBottom: 32, alignItems: 'center', paddingTop: 30, },
     cardWrapper: { width: '100%', height: 220 },
     cardFace: { width: '100%', height: '100%', position: 'absolute', borderRadius: 24, backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, shadowRadius: 10, elevation: 5, borderWidth: 0.3, borderColor: '#C0C0C0' },
     frontCard: { backgroundColor: '#0e1725', zIndex: 2 },

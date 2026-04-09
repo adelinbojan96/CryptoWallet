@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { View, Text, StyleSheet, Dimensions } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 
 const screenWidth = Dimensions.get('window').width;
 

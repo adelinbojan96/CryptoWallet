@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { View, Animated, StyleSheet, Dimensions, Easing } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 
 const { width } = Dimensions.get('window');
 const HEIGHT_CONSTRAINT = 550;

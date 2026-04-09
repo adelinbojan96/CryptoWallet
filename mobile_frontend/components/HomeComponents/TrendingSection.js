@@ -1,7 +1,6 @@
-import React from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 
 const TRENDING_COINS = ['bitcoin', 'ethereum', 'solana', 'cardano', 'polkadot'];
 
@@ -60,7 +59,7 @@ export function TrendingSection() {
                                 <View style={styles.cardFooter}>
                                     <Text style={styles.symbolText}>{coin.symbol}</Text>
                                     <Text style={styles.priceText}>
-                                        ${coin.current_price?.toLocaleString()}
+                                        ${coin.current_price?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </Text>
                                 </View>
                             </View>

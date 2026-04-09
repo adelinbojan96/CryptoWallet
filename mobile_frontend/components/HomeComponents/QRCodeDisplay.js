@@ -77,7 +77,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: 40,
+        paddingTop: 30,
         paddingBottom: 20,
     },
     closeButton: {
@@ -99,7 +99,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'flex-start',
         paddingHorizontal: 24,
-        paddingTop: 20,
+        paddingTop: 40,
     },
     qrCard: {
         backgroundColor: '#1A2942',

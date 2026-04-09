@@ -1,28 +1,33 @@
 import React, { useState, useEffect, useContext, useRef } from 'react';
 import {
-    View, Text, TouchableOpacity, StyleSheet, Image, Modal,
-    ScrollView, Platform, TouchableWithoutFeedback, PanResponder,
-    Animated, Dimensions, TextInput
+    View, TouchableOpacity, StyleSheet, Image,
+    Animated, TextInput, DeviceEventEmitter, Platform
 } from 'react-native';
-import { Bell, User, Trash2, X, CheckCircle2, Search, QrCode } from 'lucide-react-native';
+import { Bell, User, X, Search, QrCode } from 'lucide-react-native';
 import { useNavigation } from "@react-navigation/native";
 import * as SecureStore from "expo-secure-store";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
 import { useAvatars } from '../../assets/hooks/useAvatars';
 
-const SCREEN_HEIGHT = Dimensions.get('window').height;
-const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
-const DISMISS_THRESHOLD = SHEET_HEIGHT * 0.3;
-const DISMISS_VELOCITY = 0.8;
+import { ActivityBottomSheet } from './HeaderFiles/ActivityBottomSheet';
+import { TransferConfirmModal } from './HeaderFiles/TransferConfirmModal';
 
-export function AccountHeader({ notifications, hasUnread, clearNotifications, markAsRead, executeClaim }) {
+export function AccountHeader({ 
+    notifications, 
+    hasUnread, 
+    clearNotifications, 
+    markAsRead, 
+    executeClaim, 
+    onSearchChange, 
+    onSearchFocusChange, 
+    isDropdownOpen 
+}) {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
-    
     const { avatars } = useAvatars();
-    const [selectedAvatar, setSelectedAvatar] = useState(null);
     
+    const [selectedAvatar, setSelectedAvatar] = useState(null);
     const [isListModalVisible, setIsListModalVisible] = useState(false);
     const [isConfirmModalVisible, setIsConfirmModalVisible] = useState(false);
     const [selectedTransfer, setSelectedTransfer] = useState(null);
@@ -33,11 +38,14 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
     const xOpacity = useRef(new Animated.Value(0)).current;
     const searchInputRef = useRef(null);
 
-    const translateY = useRef(new Animated.Value(SHEET_HEIGHT)).current;
-    const backdropOpacity = useRef(new Animated.Value(0)).current;
+    const handleTextChange = (text) => {
+        setSearchQuery(text);
+        if (onSearchChange) onSearchChange(text);
+    };
 
     const openSearch = () => {
         setIsSearchActive(true);
+        if (onSearchFocusChange) onSearchFocusChange(true);
         Animated.parallel([
             Animated.spring(searchAnim, {
                 toValue: 1,
@@ -59,6 +67,8 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
     const closeSearch = () => {
         searchInputRef.current?.blur();
         setSearchQuery('');
+        if (onSearchChange) onSearchChange('');
+        if (onSearchFocusChange) onSearchFocusChange(false);
 
         Animated.sequence([
             Animated.timing(xOpacity, {
@@ -78,89 +88,10 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
         });
     };
 
-    const avatarOpacity = searchAnim.interpolate({
-        inputRange: [0, 0.4],
-        outputRange: [1, 0],
-        extrapolate: 'clamp',
-    });
-
-    const searchLeftPosition = searchAnim.interpolate({
-        inputRange: [0, 1],
-        outputRange: [57, 0],
-    });
-
-    const openSheet = () => {
-        setIsListModalVisible(true);
-        translateY.setValue(SHEET_HEIGHT);
-        Animated.parallel([
-            Animated.spring(translateY, {
-                toValue: 0,
-                damping: 20,
-                stiffness: 200,
-                mass: 0.8,
-                useNativeDriver: true,
-            }),
-            Animated.timing(backdropOpacity, {
-                toValue: 0.7,
-                duration: 250,
-                useNativeDriver: true,
-            }),
-        ]).start();
-    };
-
-    const closeSheet = (callback) => {
-        Animated.parallel([
-            Animated.timing(translateY, {
-                toValue: SHEET_HEIGHT,
-                duration: 280,
-                useNativeDriver: true,
-            }),
-            Animated.timing(backdropOpacity, {
-                toValue: 0,
-                duration: 250,
-                useNativeDriver: true,
-            }),
-        ]).start(() => {
-            setIsListModalVisible(false);
-            translateY.setValue(SHEET_HEIGHT);
-            callback?.();
-        });
-    };
-
-    const snapBack = () => {
-        Animated.spring(translateY, {
-            toValue: 0,
-            damping: 18,
-            stiffness: 250,
-            useNativeDriver: true,
-        }).start();
-        Animated.timing(backdropOpacity, {
-            toValue: 0.7,
-            duration: 150,
-            useNativeDriver: true,
-        }).start();
-    };
-
-    const panResponder = useRef(
-        PanResponder.create({
-            onStartShouldSetPanResponder: () => true,
-            onMoveShouldSetPanResponder: (_, g) => Math.abs(g.dy) > 5,
-            onPanResponderMove: (_, g) => {
-                const clampedDy = Math.max(0, g.dy);
-                translateY.setValue(clampedDy);
-                const progress = 1 - clampedDy / SHEET_HEIGHT;
-                backdropOpacity.setValue(0.7 * progress);
-            },
-            onPanResponderRelease: (_, g) => {
-                const shouldDismiss =
-                    g.dy > DISMISS_THRESHOLD ||
-                    (g.dy > 20 && g.vy > DISMISS_VELOCITY);
-                if (shouldDismiss) closeSheet();
-                else snapBack();
-            },
-            onPanResponderTerminate: () => snapBack(),
-        })
-    ).current;
+    useEffect(() => {
+        const sub = DeviceEventEmitter.addListener('CLOSE_SEARCH', closeSearch);
+        return () => sub.remove();
+    }, []);
 
     useEffect(() => {
         const fetchAvatar = async () => {
@@ -186,22 +117,11 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
         fetchAvatar();
     }, [user?.id, avatars]);
 
-    const handleOpenActivity = () => {
-        openSheet();
-        markAsRead();
-    };
-
-    const handleQrPress = () => {
-        navigation.navigate('QRCodeDisplay');
-    };
-
     const handleNotifClick = (notif) => {
         if (notif.type === 'transfer_request') {
             setSelectedTransfer(notif);
-            closeSheet(() => {
-                setTimeout(() => setIsConfirmModalVisible(true),
-                    Platform.OS === 'ios' ? 400 : 100);
-            });
+            setIsListModalVisible(false);
+            setTimeout(() => setIsConfirmModalVisible(true), Platform.OS === 'ios' ? 400 : 100);
         }
     };
 
@@ -217,7 +137,10 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
             <View style={styles.container}>
                 <View style={styles.leftSection}>
                     <Animated.View
-                        style={[styles.avatarWrapper, { opacity: avatarOpacity }]}
+                        style={[
+                            styles.avatarWrapper, 
+                            { opacity: searchAnim.interpolate({ inputRange: [0, 0.4], outputRange: [1, 0] }) }
+                        ]}
                         pointerEvents={isSearchActive ? 'none' : 'auto'}
                     >
                         <TouchableOpacity onPress={() => navigation.navigate('Profile')}>
@@ -231,13 +154,17 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                         </TouchableOpacity>
                     </Animated.View>
 
-                    <Animated.View style={[styles.searchBarContainer, { left: searchLeftPosition }]}>
+                    <Animated.View style={[
+                        styles.searchBarContainer, 
+                        { left: searchAnim.interpolate({ inputRange: [0, 1], outputRange: [57, 0] }) },
+                        isDropdownOpen && styles.searchBarDropdownOpen
+                    ]}>
                         <Search color="#8A95A7" size={15} style={{ marginLeft: 12 }} />
                         <TextInput
                             ref={searchInputRef}
                             style={styles.searchInput}
                             value={searchQuery}
-                            onChangeText={setSearchQuery}
+                            onChangeText={handleTextChange}
                             onFocus={openSearch}
                             placeholder="Search assets..."
                             placeholderTextColor="#6b7280"
@@ -255,95 +182,30 @@ export function AccountHeader({ notifications, hasUnread, clearNotifications, ma
                 </View>
 
                 <View style={styles.rightSection}>
-                    <TouchableOpacity style={styles.iconButton} onPress={handleOpenActivity}>
+                    <TouchableOpacity style={styles.iconButton} onPress={() => { setIsListModalVisible(true); markAsRead(); }}>
                         <Bell color="white" size={24} />
                         {hasUnread && <View style={styles.notificationBadge} />}
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.iconButton} onPress={handleQrPress}>
+                    <TouchableOpacity style={styles.iconButton} onPress={() => navigation.navigate('QRCodeDisplayScreen')}>
                         <QrCode color="white" size={24} />
                     </TouchableOpacity>
                 </View>
             </View>
 
-            <Modal visible={isListModalVisible} transparent animationType="none">
-                <TouchableWithoutFeedback onPress={() => closeSheet()}>
-                    <Animated.View style={[styles.listModalOverlay, { opacity: backdropOpacity }]} />
-                </TouchableWithoutFeedback>
+            <ActivityBottomSheet 
+                isVisible={isListModalVisible} 
+                onClose={() => setIsListModalVisible(false)} 
+                notifications={notifications}
+                clearNotifications={clearNotifications}
+                onNotifClick={handleNotifClick}
+            />
 
-                <Animated.View style={[styles.listModalContent, { transform: [{ translateY }] }]}>
-                    <View {...panResponder.panHandlers} style={styles.dragHandleContainer}>
-                        <View style={styles.dragHandle} />
-                    </View>
-
-                    <View style={styles.listModalHeader}>
-                        <Text style={styles.listModalTitle}>Activity</Text>
-                        <View style={styles.headerActions}>
-                            <TouchableOpacity onPress={clearNotifications} style={styles.iconButton}>
-                                <Trash2 color="#EF4444" size={20} />
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={() => closeSheet()} style={styles.iconButton}>
-                                <X color="#8A95A7" size={24} />
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-
-                    <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
-                        {notifications.length === 0 ? (
-                            <Text style={styles.emptyText}>No recent activity.</Text>
-                        ) : (
-                            notifications.map(notif => (
-                                <TouchableOpacity
-                                    key={notif.id}
-                                    activeOpacity={0.7}
-                                    style={[styles.notificationCard, notif.type === 'claimed' && styles.claimedCard]}
-                                    onPress={() => handleNotifClick(notif)}
-                                    disabled={notif.type === 'claimed'}
-                                >
-                                    <View style={styles.cardHeader}>
-                                        <Text style={[styles.cardTitle, notif.type === 'claimed' && { color: '#8A95A7' }]}>
-                                            {notif.type === 'claimed' ? 'Successfully Claimed' : 'Incoming Transfer'}
-                                        </Text>
-                                        {notif.type === 'claimed'
-                                            ? <CheckCircle2 color="#C8E62E" size={16} />
-                                            : <Text style={styles.cardDate}>{notif.date}</Text>}
-                                    </View>
-                                    <Text style={styles.cardBody}>
-                                        {notif.sender_address.slice(0, 6)}...{' '}
-                                        {notif.type === 'claimed' ? 'received' : 'sent'}{' '}
-                                        <Text style={styles.highlightText}>{notif.amount} {notif.symbol}</Text>
-                                    </Text>
-                                    {notif.type === 'transfer_request' && (
-                                        <Text style={styles.cardInstruction}>Tap to unlock funds</Text>
-                                    )}
-                                </TouchableOpacity>
-                            ))
-                        )}
-                    </ScrollView>
-                </Animated.View>
-            </Modal>
-
-            <Modal visible={isConfirmModalVisible} transparent animationType="fade">
-                <View style={styles.modalOverlay}>
-                    <View style={styles.modalContent}>
-                        <Text style={styles.modalTitle}>Incoming Transfer</Text>
-                        <Text style={styles.modalText}>
-                            Wallet{' '}
-                            <Text style={styles.highlightText}>{selectedTransfer?.sender_address.slice(0, 6)}...</Text>
-                            {' '}wants to send you{' '}
-                            <Text style={styles.highlightText}>{selectedTransfer?.amount}</Text>
-                            {' '}{selectedTransfer?.symbol}.{"\n\n"}Do you accept?
-                        </Text>
-                        <View style={styles.modalActions}>
-                            <TouchableOpacity onPress={() => setIsConfirmModalVisible(false)} style={styles.noButton}>
-                                <Text style={styles.noButtonText}>DECLINE</Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity onPress={handleAccept} style={styles.yesButton}>
-                                <Text style={styles.yesButtonText}>ACCEPT</Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                </View>
-            </Modal>
+            <TransferConfirmModal 
+                isVisible={isConfirmModalVisible}
+                onClose={() => setIsConfirmModalVisible(false)}
+                onAccept={handleAccept}
+                transferData={selectedTransfer}
+            />
         </>
     );
 }
@@ -353,7 +215,8 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         paddingHorizontal: 24,
-        paddingVertical: 24,
+        paddingTop: 10,
+        paddingBottom: 10, 
     },
     leftSection: {
         flex: 1,
@@ -369,7 +232,7 @@ const styles = StyleSheet.create({
     avatarContainer: {
         width: 45,
         height: 45,
-        borderRadius: 20,
+        borderRadius: 22.5,
         backgroundColor: 'rgba(26, 41, 66, 0.35)',
         alignItems: 'center',
         justifyContent: 'center',
@@ -383,12 +246,20 @@ const styles = StyleSheet.create({
         top: 0,
         bottom: 0,
         backgroundColor: 'rgba(26, 41, 66, 0.35)',
-        borderRadius: 22,
+        borderRadius: 22.5,
         borderWidth: 1,
         borderColor: 'rgba(42, 59, 85, 0.35)',
         flexDirection: 'row',
         alignItems: 'center',
         zIndex: 2,
+    },
+    searchBarDropdownOpen: {
+        borderBottomLeftRadius: 0,
+        borderBottomRightRadius: 0,
+        borderBottomWidth: 0,
+        borderBottomColor: 'transparent',
+        backgroundColor: 'rgba(18, 30, 52, 0.95)',
+        borderColor: 'rgba(42, 59, 85, 0.9)', 
     },
     searchInput: {
         flex: 1,
@@ -405,6 +276,7 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 4,
+        zIndex: 3,
     },
     iconButton: {
         padding: 8,
@@ -421,158 +293,4 @@ const styles = StyleSheet.create({
         borderWidth: 2,
         borderColor: '#0F1B2D',
     },
-    listModalOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'black',
-    },
-    listModalContent: {
-        position: 'absolute',
-        bottom: 0,
-        left: 0,
-        right: 0,
-        backgroundColor: '#0F1B2D',
-        borderTopLeftRadius: 24,
-        borderTopRightRadius: 24,
-        height: SHEET_HEIGHT,
-        paddingHorizontal: 24,
-        paddingBottom: 24,
-        borderTopWidth: 1,
-        borderColor: '#2A3B55',
-    },
-    dragHandleContainer: {
-        width: '100%',
-        alignItems: 'center',
-        paddingVertical: 12,
-        marginBottom: 8,
-    },
-    dragHandle: {
-        width: 50,
-        height: 5,
-        backgroundColor: '#2A3B55',
-        borderRadius: 10,
-    },
-    listModalHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 20,
-    },
-    listModalTitle: {
-        color: 'white',
-        fontSize: 20,
-        fontWeight: 'bold',
-    },
-    headerActions: {
-        flexDirection: 'row',
-        gap: 16,
-    },
-    emptyText: {
-        color: '#8A95A7',
-        textAlign: 'center',
-        marginTop: 40,
-        fontSize: 14,
-    },
-    notificationCard: {
-        backgroundColor: '#1A2942',
-        padding: 16,
-        borderRadius: 12,
-        marginBottom: 12,
-        borderWidth: 1,
-        borderColor: 'rgba(200, 230, 46, 0.3)',
-    },
-    cardHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        marginBottom: 8,
-    },
-    cardTitle: {
-        color: '#C8E62E',
-        fontWeight: 'bold',
-        fontSize: 14,
-    },
-    cardDate: {
-        color: '#8A95A7',
-        fontSize: 12,
-    },
-    cardBody: {
-        color: 'white',
-        fontSize: 14,
-        marginBottom: 8,
-    },
-    highlightText: {
-        color: '#C8E62E',
-        fontWeight: 'bold',
-    },
-    cardInstruction: {
-        color: '#8A95A7',
-        fontSize: 12,
-        fontStyle: 'italic',
-    },
-    modalOverlay: {
-        flex: 1,
-        backgroundColor: 'rgba(0, 0, 0, 0.85)',
-        justifyContent: 'center',
-        alignItems: 'center',
-    },
-    modalContent: {
-        width: '85%',
-        backgroundColor: '#0F1B2D',
-        padding: 24,
-        borderRadius: 20,
-        borderWidth: 1,
-        borderColor: '#C8E62E',
-        elevation: 20,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 10 },
-        shadowOpacity: 0.5,
-        shadowRadius: 10,
-    },
-    modalTitle: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: '#C8E62E',
-        marginBottom: 15,
-        letterSpacing: 1,
-        textAlign: 'center',
-    },
-    modalText: {
-        color: '#ece5e5',
-        fontSize: 14,
-        lineHeight: 22,
-        textAlign: 'center',
-        marginBottom: 30,
-    },
-    modalActions: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        gap: 15,
-    },
-    noButton: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: 'transparent',
-        borderWidth: 1,
-        borderColor: '#d4ff00',
-    },
-    noButtonText: {
-        color: '#d4ff00',
-        fontSize: 16,
-        fontWeight: 'bold',
-    },
-    yesButton: {
-        flex: 1,
-        paddingVertical: 14,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: '#d4ff00',
-    },
-    yesButtonText: {
-        color: '#0f1729',
-        fontSize: 16,
-        fontWeight: 'bold',
-    }
 });

@@ -3,7 +3,7 @@ import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet } from 'react
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
-import { useLivePrices } from '../components/useLivePrices';
+import { useLivePrices } from '../assets/hooks/useLivePrices';
 
 const ALL_COINS = ['bitcoin', 'ethereum', 'solana', 'cardano', 'polkadot', 'dogecoin', 'ripple', 'litecoin'];
 
@@ -37,7 +37,9 @@ export default function TrendingListScreen() {
                 <View style={styles.cardBody}>
                     <Text style={styles.coinSymbol}>{coin.symbol.toUpperCase()}</Text>
                     <Text style={styles.coinName} numberOfLines={1}>{coin.name}</Text>
-                    <Text style={styles.price}>${coin.current_price?.toLocaleString()}</Text>
+                    <Text style={styles.price}>
+                        ${coin.current_price?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </Text>
                 </View>
             </TouchableOpacity>
         );

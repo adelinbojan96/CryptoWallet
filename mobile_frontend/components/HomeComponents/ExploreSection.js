@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, Image, FlatList, StyleSheet, Platform } from 'react-native';
 import { TrendingUp, TrendingDown, ChevronUp, ChevronDown } from 'lucide-react-native';
-import { useLivePrices } from '../useLivePrices';
+import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useNavigation } from "@react-navigation/native";
 
 const categories = ['Price', 'Change', 'Volume'];
@@ -67,7 +67,7 @@ export function ExploreSection({ listHeader, onScroll, scrollEventThrottle }) {
 
                     <View style={styles.coinRight}>
                         <Text style={styles.coinPrice}>
-                            ${coin.current_price?.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            ${coin.current_price?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </Text>
                         <View style={styles.changeContainer}>
                             {isPositive ? (
