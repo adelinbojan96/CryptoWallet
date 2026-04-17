@@ -17,11 +17,12 @@ export function useNotificationManager(user) {
             const saved = await AsyncStorage.getItem(`notifications_${user.id}`);
             if (saved) {
                 const parsed = JSON.parse(saved);
+                //console.log("DEBUG: Notifications loaded from Storage:", parsed.length);
                 setNotifications(parsed);
                 setHasUnread(parsed.some(n => !n.read));
             }
         } catch (error) {
-            console.error("Eroare la incarcarea notificarilor:", error);
+            console.error("Error loading notifications:", error);
         }
     }, [user?.id]);
 
@@ -40,12 +41,16 @@ export function useNotificationManager(user) {
             forceBinaryWSFrames: true,
             appendMissingNULLonIncoming: true,
 
-            debug: (str) => {},
+            //debug: (str) => { console.log('STOMP DEBUG:', str); },
+            
+            heartbeatIncoming: 4000,
+            heartbeatOutgoing: 4000,
             onConnect: () => {
-                //console.log(`🟢 [STOMP] Conectat! Ma abonez la /queue/pending_transfers_user_${user.id}`);
+                //console.log(`STOMP Connected! Subscribing for User ID: ${user.id}`);
 
-                stompClient.subscribe(`/queue/pending_transfers_user_${user.id}`, async (message) => {
-                    //console.log("📥 [STOMP] MESAJ NOU PRIMIT IN QUEUE!");
+                // money transfer
+                stompClient.subscribe(`/amq/queue/pending_transfers_user_${user.id}`, async (message) => {
+                    //console.log("RECEIVED: Money Transfer Message");
                     try {
                         const data = JSON.parse(message.body);
                         const decrypted = await WalletService.decryptL1Data(data.encrypted_payload);
@@ -66,28 +71,69 @@ export function useNotificationManager(user) {
                             decrypted_payload: payload 
                         };
 
-                        setNotifications(prev => {
-                            if (prev.some(n => n.pending_id === data.pending_id)) return prev;
-                            const updated = [newNotif, ...prev];
-                            AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
-                            return updated;
-                        });
-                        setHasUnread(true);
+                        updateNotifications(newNotif);
                         message.ack();
                     } catch (error) {
-                        console.error("❌ Eroare STOMP:", error);
+                        console.error("STOMP Transfer Processing Error:", error);
                     }
-                }, {
-                    ack: 'client',
-                    'durable': 'true',
-                    'auto-delete': 'false',
-                    'x-message-ttl': '172800000'
-                });
+                }, { ack: 'client' });
+
+                // contacts 
+                stompClient.subscribe(`/amq/queue/pending_contacts_user_${user.id}`, (message) => {
+                    //console.log("RECEIVED: Contact Message", message.body);
+                    try {
+                        const data = JSON.parse(message.body);
+                        let newNotif = null;
+
+                        if (data.type === 'CONTACT_REQUEST') {
+                            newNotif = {
+                                id: Date.now().toString() + '_req',
+                                type: 'CONTACT_REQUEST',
+                                requester_id: data.requester_id,
+                                requester_wallet: data.requester_wallet,
+                                date: new Date().toLocaleString(),
+                                read: false,
+                            };
+                        } else if (data.type === 'CONTACT_ACCEPTED') {
+                            newNotif = {
+                                id: Date.now().toString() + '_acc',
+                                type: 'CONTACT_ACCEPTED',
+                                accepted_by_id: data.accepted_by_id,
+                                date: new Date().toLocaleString(),
+                                read: false,
+                            };
+                        }
+
+                        if (newNotif) {
+                            //console.log("Adding Contact Notification to State");
+                            updateNotifications(newNotif);
+                        }
+                        message.ack();
+                    } catch (error) {
+                        console.error("STOMP Contact Processing Error:", error);
+                    }
+                }, { ack: 'client' });
             },
             onStompError: (frame) => {
-                console.error('❌ EROARE STOMP:', frame.headers['message']);
+                //console.error('STOMP Protocol Error:', frame.headers['message']);
+            },
+            onWebSocketClose: () => {
+                //console.log("WebSocket Closed");
             }
         });
+
+        const updateNotifications = (newNotif) => {
+            setNotifications(prev => {
+                if (newNotif.pending_id && prev.some(n => n.pending_id === newNotif.pending_id)) {
+                    //console.log("Duplicate notification skipped");
+                    return prev;
+                }
+                const updated = [newNotif, ...prev];
+                AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
+                return updated;
+            });
+            setHasUnread(true);
+        };
 
         stompClient.activate();
         return () => stompClient.deactivate();
@@ -126,7 +172,6 @@ export function useNotificationManager(user) {
                 throw new Error("Pachetul de transfer este invalid: lipseste cheia publica a expeditorului.");
             }
 
-            // EXTRAGERE DIN SEIF (sau fallback la datele vechi daca notificarea e de dinainte de update)
             const senderBalance = selectedTransfer.decrypted_payload?.sender_balance || selectedTransfer.raw_pending_tx?.sender_current_balance || "0";
             const senderSalt = selectedTransfer.decrypted_payload?.sender_salt || selectedTransfer.raw_pending_tx?.sender_salt || "0";
             const senderNonce = selectedTransfer.decrypted_payload?.sender_nonce ?? selectedTransfer.raw_pending_tx?.sender_nonce ?? 0;
@@ -206,7 +251,6 @@ export function useNotificationManager(user) {
             const myPubKey = user.public_key || user.publicKey;
             if (!myPubKey) throw new Error("Lipseste cheia ta publica din profil.");
 
-            // Criptam soldurile modificate
             const encSender = await WalletService.encryptDataForAddress(
                 JSON.stringify({ balance: newSenderBalance, salt: senderSalt, nonce: parseInt(senderNonce) + 1 }),
                 senderPubKey

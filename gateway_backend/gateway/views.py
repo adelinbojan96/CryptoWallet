@@ -7,6 +7,8 @@ from cryptography.fernet import Fernet
 import psycopg2
 import redis
 import requests
+import pika
+
 from django.contrib.auth.models import User
 from django.core import signing
 from django.core.mail import send_mail
@@ -15,8 +17,8 @@ from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
-
-from .models import UserProfile
+from django.db import transaction
+from .models import UserProfile, Contact
 from .serializers import RegisterSerializer, LoginSerializer
 
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -515,11 +517,9 @@ class UpdateUserView(APIView):
 
         data = request.data
 
+        # only avatar id for now
         if 'avatar_id' in data:
             profile.avatar_id = data['avatar_id']
-
-        if 'password' in data:
-            profile.password = data['password']
 
         profile.save()
         return Response({"message": "User updated successfully.", "avatar_id": profile.avatar_id}, status=200)
@@ -546,25 +546,37 @@ class ContactListView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        contacts = Contact.objects.filter(owner=request.user).select_related('contact_user', 'contact_user__profile')
+        contacts = Contact.objects.filter(owner=request.user).select_related('contact_user')
 
         data = []
         for c in contacts:
-            profile = c.contact_user.profile
+            try:
+                profile = UserProfile.objects.get(user=c.contact_user)
+                wallet_address = profile.wallet_address
+                public_key = getattr(profile, 'public_key', '')
+                avatar_id = getattr(profile, 'avatar_id', None)
+            except UserProfile.DoesNotExist:
+                wallet_address = ""
+                public_key = ""
+                avatar_id = None
+
             data.append({
                 "id": c.id,
                 "nickname": c.nickname or c.contact_user.username,
                 "username": c.contact_user.username,
-                "wallet_address": profile.wallet_address,
-                "public_key": profile.public_key,
-                "avatar_id": profile.avatar_id
+                "wallet_address": wallet_address,
+                "public_key": public_key,
+                "avatar_id": avatar_id
             })
 
         return Response(data)
 
     def post(self, request):
-        target_address = request.data.get('wallet_address')
+        target_address = request.data.get('wallet_address') or request.data.get('address')
         nickname = request.data.get('nickname', '')
+
+        if not target_address:
+            return Response({"error": "wallet_address is required"}, status=400)
 
         try:
             target_profile = UserProfile.objects.get(wallet_address__iexact=target_address)
@@ -576,6 +588,101 @@ class ContactListView(APIView):
             return Response({"status": "success", "message": "Contact added"}, status=201)
         except UserProfile.DoesNotExist:
             return Response({"error": "User with this address not found"}, status=404)
+
+def publish_to_rabbitmq(queue_name, payload):
+    try:
+        connection = pika.BlockingConnection(pika.ConnectionParameters(host=os.getenv("RABBITMQ_HOST", "localhost")))
+        channel = connection.channel()
+        channel.queue_declare(
+            queue=queue_name,
+            durable=True,
+            arguments={'x-message-ttl': 172800000}
+        )
+
+        channel.basic_publish(
+            exchange='',
+            routing_key=queue_name,
+            body=json.dumps(payload),
+            properties=pika.BasicProperties(delivery_mode=2)
+        )
+        connection.close()
+    except Exception as e:
+        print(f"RabbitMQ Publish Error: {e}")
+
+class RequestContactView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        wallet_address = request.data.get('wallet_address') or request.data.get('address')
+
+        if not wallet_address:
+            return Response({"error": "wallet_address is required"}, status=400)
+
+        try:
+            target_profile = UserProfile.objects.get(wallet_address__iexact=wallet_address)
+            target_user_id = target_profile.user.id
+        except UserProfile.DoesNotExist:
+            return Response({"error": "Wallet address not found in our system."}, status=404)
+
+        current_user = request.user
+        if target_user_id == current_user.id:
+            return Response({"error": "You cannot add yourself."}, status=400)
+
+        try:
+            requester_profile = UserProfile.objects.get(user=current_user)
+            requester_wallet = requester_profile.wallet_address
+        except UserProfile.DoesNotExist:
+            requester_wallet = ""
+
+        rmq_payload = {
+            "type": "CONTACT_REQUEST",
+            "requester_id": current_user.id,
+            "requester_wallet": requester_wallet,
+            "target_user_id": target_user_id
+        }
+        publish_to_rabbitmq(f"pending_contacts_user_{target_user_id}", rmq_payload)
+        return Response({"status": "success", "message": "Contact request sent."}, status=200)
+
+class AcceptContactView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        requester_id = request.data.get('requester_id')
+        if not requester_id:
+            return Response({"error": "requester_id is required"}, status=400)
+
+        current_user = request.user
+
+        if str(current_user.id) == str(requester_id):
+            return Response({"error": "You cannot accept yourself as a contact."}, status=400)
+
+        try:
+            requester_user = User.objects.get(id=requester_id)
+        except User.DoesNotExist:
+            return Response({"error": "Requester not found."}, status=404)
+
+        try:
+            with transaction.atomic():
+                Contact.objects.get_or_create(
+                    owner=current_user,
+                    contact_user=requester_user
+                )
+
+                Contact.objects.get_or_create(
+                    owner=requester_user,
+                    contact_user=current_user
+                )
+
+            publish_to_rabbitmq(f"pending_contacts_user_{requester_id}", {
+                "type": "CONTACT_ACCEPTED",
+                "target_user_id": requester_id,
+                "accepted_by_id": current_user.id
+            })
+
+            return Response({"status": "success", "message": "Mutual contacts established."}, status=200)
+
+        except Exception as e:
+            return Response({"error": "Failed to create contacts", "details": str(e)}, status=500)
 
 class MerkleLeavesProxyView(APIView):
     permission_classes = [IsAuthenticated]

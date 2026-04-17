@@ -1,3 +1,4 @@
+import 'react-native-gesture-handler';
 import 'react-native-get-random-values';
 import { StyleSheet, DeviceEventEmitter } from 'react-native';
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
@@ -5,6 +6,8 @@ import { NavigationContainer } from "@react-navigation/native";
 import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect } from 'react';
+import { GestureHandlerRootView } from 'react-native-gesture-handler'; 
+
 import Login from "./screens/Login";
 import Register from "./screens/Register";
 import HomeDashboard from "./screens/HomeDashboard";
@@ -19,6 +22,8 @@ import TransferScreen from "./screens/TransferScreen";
 import QRScanner from "./components/TransferComponents/QRScanner";
 import QRCodeDisplay from "./components/HomeComponents/QRCodeDisplay";
 import { WalletService } from "./components/WalletService";
+import AIScreen from "./screens/AIScreen";
+import ContactScreen from './screens/ContactScreen';
 
 import { TextEncoder, TextDecoder } from 'text-encoding';
 if (typeof global.TextEncoder === 'undefined') {
@@ -101,56 +106,73 @@ export default function App() {
     }, []);
 
     return (
-        <AuthProvider>
-            <NavigationContainer>
-                <Stack.Navigator>
-                    <Stack.Group screenOptions={{ headerShown: false }}>
-                        <Stack.Screen name="Login" component={Login} />
-                        <Stack.Screen name="Register" component={Register} />
-                        <Stack.Screen name="BiometricTest" component={BiometricTest} />
-                    </Stack.Group>
+        // WRAP THE ENTIRE APP HERE with flex: 1
+        <GestureHandlerRootView style={{ flex: 1 }}>
+            <AuthProvider>
+                <NavigationContainer>
+                    <Stack.Navigator>
+                        <Stack.Group screenOptions={{ headerShown: false }}>
+                            <Stack.Screen name="Login" component={Login} />
+                            <Stack.Screen name="Register" component={Register} />
+                            <Stack.Screen name="BiometricTest" component={BiometricTest} />
+                        </Stack.Group>
 
-                    <Stack.Group
-                        screenOptions={{
-                            headerShown: false,
-                            gestureEnabled: true,
-                            gestureDirection: 'vertical',
-                            presentation: 'modal'
-                        }}
-                    >
-                        <Stack.Screen name="AllAssets" component={AllAssets} />
-                        <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
-                        <Stack.Screen name="Profile" component={Profile} />
-                        <Stack.Screen name="CoinView" component={CoinView} />
-                        <Stack.Screen name="QRScanner" component={QRScanner} />
-                        <Stack.Screen name="QRCodeDisplay" component={QRCodeDisplay} />
-                    </Stack.Group>
+                        <Stack.Group
+                            screenOptions={{
+                                headerShown: false,
+                                gestureEnabled: true,
+                                gestureDirection: 'vertical',
+                                presentation: 'modal'
+                            }}
+                        >                      
+                            <Stack.Screen name="AllAssets" component={AllAssets} />
+                            <Stack.Screen name="TrendingCoins" component={TrendingCoins} />
+                            <Stack.Screen name="Profile" component={Profile} />
+                            <Stack.Screen name="CoinView" component={CoinView} />
+                            <Stack.Screen name="QRCodeDisplay" component={QRCodeDisplay} />
+                        </Stack.Group>
 
-                    <Stack.Group
-                        screenOptions={{
-                            headerShown: false,
-                            gestureEnabled: false,
-                        }}
-                    >
-                        <Stack.Screen
-                            name="HomeDashboard"
-                            component={HomeDashboard}
-                            options={{ animation: 'none' }}
-                        />
-                        <Stack.Screen
-                            name="PortfolioDashboard"
-                            component={PortfolioDashboard}
-                            options={{ animation: 'none' }}
-                        />
-                        <Stack.Screen
-                            name="TransferScreen"
-                            component={TransferScreen}
-                            options={{ animation: 'none' }}
-                        />
-                    </Stack.Group>
-                </Stack.Navigator>
-            </NavigationContainer>
-        </AuthProvider>
+                        <Stack.Group
+                            screenOptions={{
+                                headerShown: false,
+                                gestureEnabled: false,
+                            }}
+                        >
+                            <Stack.Screen
+                                name="HomeDashboard"
+                                component={HomeDashboard}
+                                options={{ animation: 'none' }}
+                            />
+                            <Stack.Screen
+                                name="PortfolioDashboard"
+                                component={PortfolioDashboard}
+                                options={{ animation: 'none' }}
+                            />
+                            <Stack.Screen
+                                name="TransferScreen"
+                                component={TransferScreen}
+                                options={{ animation: 'none' }}
+                            />
+                            <Stack.Screen 
+                                name="QRScanner" 
+                                component={QRScanner} 
+                                options={{animation: 'none'}} 
+                            />
+                            <Stack.Screen
+                                name="AIScreen"
+                                component={AIScreen}
+                                options={{ animation: 'none' }}
+                            />
+                            <Stack.Screen
+                                name="ContactScreen"
+                                component={ContactScreen}
+                                options={{ animation: 'none' }}
+                            />
+                        </Stack.Group>
+                    </Stack.Navigator>
+                </NavigationContainer>
+            </AuthProvider>
+        </GestureHandlerRootView>
     );
 }
 

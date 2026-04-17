@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing, D
 import { Home, PieChart, ArrowLeftRight, UserIcon } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
+import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 
 export function BottomNav() {
     const navigation = useNavigation();
@@ -106,7 +107,7 @@ export function BottomNav() {
                     params={{ username, wallet_address }}
                 />
                 <NavItem
-                    icon={PieChart}
+                    icon={(props) => <MaterialIcons name="candlestick-chart" {...props} />}
                     label="Portfolio"
                     target="PortfolioDashboard"
                     active={currentRouteName === "PortfolioDashboard"}
@@ -136,15 +137,19 @@ export function BottomNav() {
 
                 <NavItem
                     icon={(props) => <MaterialCommunityIcons name="robot-excited-outline" {...props} />}
-                    label="AI"
-                    active={false}
+                    label="AI Bot"
+                    target="AIScreen"
+                    active={currentRouteName === "AIScreen"}
                     navigation={navigation}
+                    params={{username, wallet_address}}
                 />
                 <NavItem
                     icon={UserIcon}
                     label="Contacts"
-                    active={false}
+                    target="ContactScreen"
+                    active={currentRouteName === "ContactScreen"}
                     navigation={navigation}
+                    params={{username, wallet_address}}
                 />
             </View>
         </Animated.View>

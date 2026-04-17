@@ -35,7 +35,6 @@ export function AccountHeader() {
             const cacheKey = `user_avatar_${user.id}`;
             try {
                 const cachedId = await AsyncStorage.getItem(cacheKey);
-                // Look for the avatar in the remote list provided by the hook
                 if (cachedId) {
                     setSelectedAvatar(avatars.find(a => a.id === cachedId));
                 }
@@ -58,7 +57,7 @@ export function AccountHeader() {
             }
         };
         fetchAvatar();
-    }, [user?.id, avatars]); // Re-run when avatars list finishes loading
+    }, [user?.id, avatars]); 
 
     const handleCameraPress = () => {
         console.log("To implement: Open QR code camera...");

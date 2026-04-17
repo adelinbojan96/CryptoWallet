@@ -79,7 +79,7 @@ const styles = StyleSheet.create({
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.6)', justifyContent: 'center', alignItems: 'center' },
     modalContent: { width: '85%', backgroundColor: '#1A2942', borderRadius: 24, borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', padding: 24 },
     modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
-    modalTitle: { color: 'white', fontSize: 20, fontWeight: '600' },
+    modalTitle: { color: 'white', fontSize: 20, fontWeight: '600', letterSpacing: 1.1 },
     modalBody: { gap: 12 },
     assetOption: { backgroundColor: 'rgba(42, 59, 85, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     assetOptionSelected: { backgroundColor: 'rgba(200, 230, 46, 0.1)', borderColor: 'rgba(200, 230, 46, 0.5)' },

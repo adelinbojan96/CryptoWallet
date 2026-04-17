@@ -7,14 +7,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../AccountDetails';
 import { useAvatars } from '../../assets/hooks/useAvatars';
 
-// ─── Shared design tokens ────────────────────────────────────────────────────
 const AVATAR_SIZE   = 45;
 const AVATAR_RADIUS = AVATAR_SIZE / 2;
 const GLASS_BG      = 'rgba(26, 41, 66, 0.35)';
 const GLASS_BORDER  = 'rgba(42, 59, 85, 0.35)';
 const ICON_BTN_BG   = 'rgba(255, 255, 255, 0.05)';
 const ICON_BTN_BDR  = 'rgba(255, 255, 255, 0.10)';
-// ─────────────────────────────────────────────────────────────────────────────
 
 export function AccountHeader() {
     const navigation = useNavigation();
@@ -28,7 +26,7 @@ export function AccountHeader() {
     const xOpacity      = useRef(new Animated.Value(0)).current;
     const searchInputRef = useRef(null);
 
-    // Avatar fetch
+    
     useEffect(() => {
         const fetchAvatar = async () => {
             if (!user?.id || avatars.length === 0) return;

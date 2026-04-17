@@ -8,10 +8,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 const { width } = Dimensions.get('window');
 const overlaySize = width * 0.7;
 
-export default function QRScanner() {
+export default function QRScanner({ route }) {
     const navigation = useNavigation();
     const [permission, requestPermission] = useCameraPermissions();
     const [scanned, setScanned] = useState(false);
+    
+    const username = route.params?.username;
+    const wallet_address = route.params?.wallet_address;
+    const returnScreen = route.params?.returnScreen || 'TransferScreen';
 
     useEffect(() => {
         if (!permission?.granted) {
@@ -22,7 +26,16 @@ export default function QRScanner() {
     const handleBarcodeScanned = ({ data }) => {
         if (scanned) return;
         setScanned(true);
-        navigation.navigate('Transfer', { scannedAddress: data });
+        
+        const nextParams = { scannedAddress: data };
+        if (username) nextParams.username = username;
+        if (wallet_address) nextParams.wallet_address = wallet_address;
+
+        navigation.navigate({
+            name: returnScreen,
+            params: nextParams,
+            merge: true
+        });
     };
 
     if (!permission?.granted) {
@@ -145,7 +158,7 @@ const styles = StyleSheet.create({
         justifyContent: 'space-between',
         alignItems: 'center',
         paddingHorizontal: 20,
-        paddingTop: Platform.OS === 'android' ? 40 : 10,
+        paddingTop: Platform.OS === 'android' ? 40 : 40,
     },
     closeButton: {
         width: 40,
@@ -159,5 +172,6 @@ const styles = StyleSheet.create({
         color: 'white',
         fontSize: 18,
         fontWeight: 'bold',
+        letterSpacing: 1.1,
     }
 });

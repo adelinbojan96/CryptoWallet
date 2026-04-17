@@ -146,7 +146,7 @@ export function ValueCard({ data }) {
                 <Text style={[styles.plAbs, { color: accentColor }]}>
                     {formatAbsUSD(profitAbs)}
                 </Text>
-                <Text style={styles.plLabel}>{isProfit ? "  Profit" : "  Loss"}</Text>
+                <Text style={styles.plLabel}>{isProfit ? "  Bullish Trend" : "  Bearish Trend"}</Text>
             </View>
 
             <View style={styles.chartWrapper}>

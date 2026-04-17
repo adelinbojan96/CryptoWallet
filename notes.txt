@@ -1,0 +1,53 @@
+import { useState, useEffect } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
+const STORAGE_KEY = 'contacts_list';
+
+const DEFAULT_CONTACTS = [
+    { id: '1', name: 'Nelu',      address: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb8', avatar: null, color: '#6366f1' },
+    { id: '2', name: 'Covrigelu', address: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', avatar: null, color: '#f97316' },
+    { id: '3', name: 'Deutza',    address: '0xd1008AD229658FcfD095C0cd6cE25acf24Eb7902', avatar: null, color: '#ec4899' },
+    { id: '4', name: 'Linut',     address: '0x4464A83d08D8aA3217e5561948cbc5f3Fdd474d5', avatar: null, color: '#14b8a6' },
+];
+
+export function useContacts() {
+    const [contacts, setContacts] = useState(DEFAULT_CONTACTS);
+
+    useEffect(() => {
+        const loadContacts = async () => {
+            try {
+                const stored = await AsyncStorage.getItem(STORAGE_KEY);
+                if (stored) setContacts(JSON.parse(stored));
+            } catch (_) {}
+        };
+        loadContacts();
+    }, []);
+
+    const saveContacts = async (list) => {
+        try {
+            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+        } catch (_) {}
+    };
+
+    const addContact = (name, address) => {
+        const palette = ['#6366f1', '#f97316', '#ec4899', '#14b8a6', '#8b5cf6', '#0ea5e9', '#f59e0b', '#10b981'];
+        const newContact = {
+            id: Date.now().toString(),
+            name: name.trim(),
+            address: address.trim(),
+            avatar: null,
+            color: palette[Math.floor(Math.random() * palette.length)],
+        };
+        const updated = [newContact, ...contacts];
+        setContacts(updated);
+        saveContacts(updated);
+    };
+
+    const deleteContact = (id) => {
+        const updated = contacts.filter(c => c.id !== id);
+        setContacts(updated);
+        saveContacts(updated);
+    };
+
+    return { contacts, addContact, deleteContact };
+}

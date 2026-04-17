@@ -12,6 +12,7 @@ import { useAvatars } from '../../assets/hooks/useAvatars';
 
 import { ActivityBottomSheet } from './HeaderFiles/ActivityBottomSheet';
 import { TransferConfirmModal } from './HeaderFiles/TransferConfirmModal';
+import { ContactConfirmModal } from './HeaderFiles/ContactConfirmModal';
 
 export function AccountHeader({ 
     notifications, 
@@ -29,8 +30,14 @@ export function AccountHeader({
     
     const [selectedAvatar, setSelectedAvatar] = useState(null);
     const [isListModalVisible, setIsListModalVisible] = useState(false);
+    
+    // Transfer Modal State
     const [isConfirmModalVisible, setIsConfirmModalVisible] = useState(false);
     const [selectedTransfer, setSelectedTransfer] = useState(null);
+
+    // Contact Request Modal State
+    const [isContactModalVisible, setIsContactModalVisible] = useState(false);
+    const [selectedContactRequest, setSelectedContactRequest] = useState(null);
 
     const [isSearchActive, setIsSearchActive] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
@@ -122,14 +129,40 @@ export function AccountHeader({
             setSelectedTransfer(notif);
             setIsListModalVisible(false);
             setTimeout(() => setIsConfirmModalVisible(true), Platform.OS === 'ios' ? 400 : 100);
+        } else if (notif.type === 'CONTACT_REQUEST') {
+            setSelectedContactRequest(notif);
+            setIsListModalVisible(false);
+            setTimeout(() => setIsContactModalVisible(true), Platform.OS === 'ios' ? 400 : 100);
         }
     };
 
-    const handleAccept = async () => {
+    const handleAcceptTransfer = async () => {
         setIsConfirmModalVisible(false);
         if (!executeClaim) return;
         const result = await executeClaim(selectedTransfer);
         if (result?.success) setSelectedTransfer(null);
+    };
+
+    const handleAcceptContact = async () => {
+        setIsContactModalVisible(false);
+        try {
+            const token = await SecureStore.getItemAsync('jwt_token');
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/contacts/accept/`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${token}`,
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({ requester_id: selectedContactRequest.requester_id })
+            });
+
+            if (response.ok) {
+                // Update local notification state to reflect it was accepted
+                DeviceEventEmitter.emit('CONTACT_ACCEPTED', selectedContactRequest.id);
+            }
+        } catch (e) {
+            console.error('Failed to accept contact:', e);
+        }
     };
 
     return (
@@ -186,7 +219,7 @@ export function AccountHeader({
                         <Bell color="white" size={24} />
                         {hasUnread && <View style={styles.notificationBadge} />}
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.iconButton} onPress={() => navigation.navigate('QRCodeDisplayScreen')}>
+                    <TouchableOpacity style={styles.iconButton} onPress={() => navigation.navigate('QRCodeDisplay')}>
                         <QrCode color="white" size={24} />
                     </TouchableOpacity>
                 </View>
@@ -203,8 +236,15 @@ export function AccountHeader({
             <TransferConfirmModal 
                 isVisible={isConfirmModalVisible}
                 onClose={() => setIsConfirmModalVisible(false)}
-                onAccept={handleAccept}
+                onAccept={handleAcceptTransfer}
                 transferData={selectedTransfer}
+            />
+
+            <ContactConfirmModal 
+                isVisible={isContactModalVisible}
+                onClose={() => setIsContactModalVisible(false)}
+                onAccept={handleAcceptContact}
+                contactData={selectedContactRequest}
             />
         </>
     );

@@ -84,6 +84,35 @@ export function ActivityBottomSheet({ isVisible, onClose, notifications, clearNo
         })
     ).current;
 
+    const renderCardTitle = (type) => {
+        switch (type) {
+            case 'claimed': return 'Successfully Claimed';
+            case 'CONTACT_REQUEST': return 'New Contact Request';
+            case 'CONTACT_ACCEPTED': return 'Contact Accepted';
+            default: return 'Incoming Transfer';
+        }
+    };
+
+    const renderCardBody = (notif) => {
+        switch (notif.type) {
+            case 'CONTACT_REQUEST':
+                const shortWallet = notif.requester_wallet ? notif.requester_wallet.slice(0, 6) : 'Unknown';
+                return `User ${shortWallet}... wants to connect`;
+            case 'CONTACT_ACCEPTED':
+                return 'You are now connected!';
+            default:
+                return (
+                    <>
+                        {notif.sender_address?.slice(0, 6)}...{' '}
+                        {notif.type === 'claimed' ? 'received' : 'sent'}{' '}
+                        <Text style={styles.highlightText}>
+                            {formatCompactNumber(notif.amount)} {notif.symbol}
+                        </Text>
+                    </>
+                );
+        }
+    };
+
     return (
         <Modal visible={isVisible} transparent animationType="none">
             <TouchableWithoutFeedback onPress={onClose}>
@@ -96,7 +125,7 @@ export function ActivityBottomSheet({ isVisible, onClose, notifications, clearNo
                 </View>
 
                 <View style={styles.listModalHeader}>
-                    <Text style={styles.listModalTitle}>Activity</Text>
+                    <Text style={styles.listModalTitle}>Notifications</Text>
                     <View style={styles.headerActions}>
                         <TouchableOpacity onPress={clearNotifications} style={styles.iconButton}>
                             <Trash2 color="#EF4444" size={20} />
@@ -113,29 +142,32 @@ export function ActivityBottomSheet({ isVisible, onClose, notifications, clearNo
                     ) : (
                         notifications.map(notif => (
                             <TouchableOpacity
-                                key={notif.id}
+                                key={notif.id || Math.random().toString()}
                                 activeOpacity={0.7}
-                                style={[styles.notificationCard, notif.type === 'claimed' && styles.claimedCard]}
+                                style={[styles.notificationCard, (notif.type === 'claimed' || notif.type === 'CONTACT_ACCEPTED') && styles.claimedCard]}
                                 onPress={() => onNotifClick(notif)}
-                                disabled={notif.type === 'claimed'}
+                                disabled={notif.type === 'claimed' || notif.type === 'CONTACT_ACCEPTED'}
                             >
                                 <View style={styles.cardHeader}>
-                                    <Text style={[styles.cardTitle, notif.type === 'claimed' && { color: '#8A95A7' }]}>
-                                        {notif.type === 'claimed' ? 'Successfully Claimed' : 'Incoming Transfer'}
+                                    <Text style={[styles.cardTitle, (notif.type === 'claimed' || notif.type === 'CONTACT_ACCEPTED') && { color: '#8A95A7' }]}>
+                                        {renderCardTitle(notif.type)}
                                     </Text>
-                                    {notif.type === 'claimed' ? (
+                                    {(notif.type === 'claimed' || notif.type === 'CONTACT_ACCEPTED') ? (
                                         <CheckCircle2 color="#C8E62E" size={16} />
                                     ) : (
                                         <Text style={styles.cardDate}>{notif.date}</Text>
                                     )}
                                 </View>
+                                
                                 <Text style={styles.cardBody}>
-                                    {notif.sender_address.slice(0, 6)}...{' '}
-                                    {notif.type === 'claimed' ? 'received' : 'sent'}{' '}
-                                    <Text style={styles.highlightText}>{formatCompactNumber(notif.amount)} {notif.symbol}</Text>
+                                    {renderCardBody(notif)}
                                 </Text>
+
                                 {notif.type === 'transfer_request' && (
                                     <Text style={styles.cardInstruction}>Tap to unlock funds</Text>
+                                )}
+                                {notif.type === 'CONTACT_REQUEST' && (
+                                    <Text style={styles.cardInstruction}>Tap to review request</Text>
                                 )}
                             </TouchableOpacity>
                         ))
@@ -189,6 +221,7 @@ const styles = StyleSheet.create({
         color: 'white',
         fontSize: 20,
         fontWeight: 'bold',
+        letterSpacing: 1.1,
     },
     headerActions: {
         flexDirection: 'row',

@@ -448,12 +448,11 @@ const styles = StyleSheet.create({
         borderColor: '#0F1B2D',
     },
     name: {
-        fontFamily: monoFont,
         fontSize: 20,
         fontWeight: 'bold',
         color: 'white',
         marginTop: 15,
-        letterSpacing: 1,
+        letterSpacing: 1.9,
     },
     memberBadge: {
         flexDirection: 'row',
@@ -562,7 +561,7 @@ const styles = StyleSheet.create({
         color: 'white',
         fontSize: 14,
         fontWeight: '600',
-        fontFamily: monoFont,
+        letterSpacing: 1.1,
     },
     dangerZone: {
         marginTop: 32,
