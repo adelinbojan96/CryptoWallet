@@ -45,10 +45,17 @@ def fetch_binance_data(args):
         ticker_data = resp.json()
         klines_url = f"https://api.binance.com/api/v3/klines?symbol={symbol}&interval=1h&limit=168"
         resp_k = session.get(klines_url, timeout=5)
-
         sparkline = []
         if resp_k.status_code == 200:
+
+
             sparkline = [float(k[4]) for k in resp_k.json()]
+            klines = resp_k.json()
+            prices_close = [float(k[4]) for k in klines]
+            prices_high  = [float(k[2]) for k in klines]
+            prices_low   = [float(k[3]) for k in klines]
+            volumes      = [float(k[5]) for k in klines]
+
             return {
             "id": coin_id,
             "token_id": token_id,
@@ -61,7 +68,11 @@ def fetch_binance_data(args):
             "total_volume": float(ticker_data.get('quoteVolume', 0)),
             "price_change_percentage_24h": float(ticker_data.get('priceChangePercent', 0)),
             "sparkline_in_7d": {
-                "price": sparkline
+                "price": sparkline,
+                "close": prices_close,
+                "high": prices_high,
+                "low": prices_low,
+                "volume": volumes
             }
         }
     except Exception as e:

@@ -1,39 +1,48 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, DeviceEventEmitter, Animated, Alert, Dimensions, TouchableWithoutFeedback, PanResponder } from 'react-native';
-import { Send, Mic, Trash2, X } from 'lucide-react-native';
-import { RobotMascot, MessageBubble, TypingDots } from '../components/AIChatComponents';
+import { Send, X } from 'lucide-react-native'; 
+import { MessageBubble, TypingDots } from '../components/AIChatComponents'; 
 import { BottomNav } from '../components/BottomNav';
+import AsyncStorage from '@react-native-async-storage/async-storage'; 
+import { useLivePrices } from '../assets/hooks/useLivePrices';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
-const MOCK_RESPONSES = [
-  "I've processed your query through my neural pathways! Here's what I've synthesized for you.",
-  "Excellent question! After cross-referencing my knowledge base, here's my best answer.",
-  "My circuits are buzzing with ideas on this one. Let me break it down clearly for you.",
-  "Processing complete. I've analyzed the patterns in your request — here's a thoughtful response.",
-  "Fascinating input! I love this kind of challenge. Here's my perspective after thinking it through.",
-  "I ran a full diagnostic on this topic. Here's what my training data reveals about it.",
-  "My neural net activated on this one! After careful synthesis, here's what I've come up with.",
-];
+const GATEWAY_URL = 'http://100.126.72.9:8088/api/gateway/vola/chat/'; 
 
 export default function AIScreen({root}) {
-  const initialGreeting = { id: '0', role: 'assistant', content: "Hey there, I am VOLA, your crypto analyst. Ask me anything" };
+  const initialGreeting = { id: '0', role: 'assistant', content: "Hey there, I am VOLA, your crypto analyst. Ask me anything." };
   const [messages, setMessages] = useState([initialGreeting]);
   const [input, setInput] = useState('');
-  const [mascotState, setMascotState] = useState('idle');
   const [isTypingResponse, setIsTypingResponse] = useState(false);
   const scrollViewRef = useRef(null);
   const lastOffsetY = useRef(0);
 
+  const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
+  const sheetOffset = useRef(SCREEN_HEIGHT);
+
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [horizon, setHorizon] = useState('Mid Term');
   const [risk, setRisk] = useState('Balanced');
-  const [asset, setAsset] = useState('All Coins');
+  
+  const [availableAssets, setAvailableAssets] = useState(['BTC']); 
+  const [asset, setAsset] = useState('BTC'); 
 
-  const duckAnim = useRef(new Animated.Value(0)).current;
-  const listenOpacity = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
-  const sheetOffset = useRef(SCREEN_HEIGHT);
+  const livePrices = useLivePrices('all');
+
+  useEffect(() => {
+    const activeSymbols = Object.values(livePrices).map(coin => coin.symbol);
+
+    if (activeSymbols.length > 0) {
+      const uniqueSymbols = [...new Set(activeSymbols)];
+      
+      setAvailableAssets(uniqueSymbols);
+
+      if (!uniqueSymbols.includes(asset)) {
+        setAsset(uniqueSymbols[0]);
+      }
+    }
+  }, [livePrices]); 
 
   useEffect(() => {
     const listener = slideAnim.addListener(({ value }) => {
@@ -84,21 +93,6 @@ export default function AIScreen({root}) {
   ).current;
 
   useEffect(() => {
-    Animated.spring(duckAnim, {
-      toValue: mascotState === 'typing' ? 60 : 0,
-      tension: 40,
-      friction: 6,
-      useNativeDriver: true
-    }).start();
-
-    Animated.timing(listenOpacity, {
-      toValue: mascotState === 'typing' ? 1 : 0,
-      duration: 200,
-      useNativeDriver: true
-    }).start();
-  }, [mascotState, duckAnim, listenOpacity]);
-
-  useEffect(() => {
     if (scrollViewRef.current) {
       setTimeout(() => {
         scrollViewRef.current.scrollToEnd({ animated: true });
@@ -120,7 +114,6 @@ export default function AIScreen({root}) {
 
   const handleInputChange = (val) => {
     setInput(val);
-    setMascotState(val.length > 0 ? 'typing' : 'idle');
   };
 
   const clearChat = () => {
@@ -134,7 +127,6 @@ export default function AIScreen({root}) {
           style: "destructive", 
           onPress: () => {
             setMessages([initialGreeting]);
-            setMascotState('idle');
             setIsTypingResponse(false);
           } 
         }
@@ -142,21 +134,67 @@ export default function AIScreen({root}) {
     );
   };
 
-  const sendMessage = () => {
+  
+  const sendMessage = async () => {
     const trimmed = input.trim();
     if (!trimmed || isTypingResponse) return;
     
-    setMessages(prev => [...prev, { id: Date.now().toString(), role: 'user', content: trimmed }]);
+    const selectedCoinInfo = Object.values(livePrices).find(c => c.symbol === asset);
+    const actualAssetId = selectedCoinInfo ? selectedCoinInfo.id : asset.toLowerCase();
+    // -------------------
+
+    const userMessage = { id: Date.now().toString(), role: 'user', content: trimmed };
+    setMessages(prev => [...prev, userMessage]);
     setInput('');
-    setMascotState('thinking');
-    setIsTypingResponse(true);
+    setIsTypingResponse(true); 
     
-    setTimeout(() => {
-      const text = MOCK_RESPONSES[Math.floor(Math.random() * MOCK_RESPONSES.length)];
-      setMessages(prev => [...prev, { id: (Date.now() + 1).toString(), role: 'assistant', content: text }]);
-      setMascotState('idle');
+    try {
+      const token = await AsyncStorage.getItem('access'); 
+
+      const requestHeaders = {
+        'Content-Type': 'application/json'
+      };
+
+      if (token && token !== 'null') {
+        requestHeaders['Authorization'] = `Bearer ${token}`;
+      }
+
+      const response = await fetch(GATEWAY_URL, {
+        method: 'POST',
+        headers: requestHeaders,
+        body: JSON.stringify({
+          message: trimmed,
+          horizon: horizon,
+          risk: risk,
+          asset: actualAssetId // <-- AICI TRIMITEM 'bitcoin' ÎN LOC DE 'BTC'
+        })
+      });
+
+      const data = await response.json();
+
+      if (response.ok) {
+        setMessages(prev => [...prev, { 
+          id: (Date.now() + 1).toString(), 
+          role: 'assistant', 
+          content: data.content 
+        }]);
+      } else {
+        setMessages(prev => [...prev, { 
+          id: (Date.now() + 1).toString(), 
+          role: 'assistant', 
+          content: `Eroare sistem: ${data.error || 'Serverul AI nu răspunde.'}` 
+        }]);
+      }
+    } catch (error) {
+      console.error("Chat Error:", error);
+      setMessages(prev => [...prev, { 
+        id: (Date.now() + 1).toString(), 
+        role: 'assistant', 
+        content: "Network error. Nu mă pot conecta la Gateway." 
+      }]);
+    } finally {
       setIsTypingResponse(false);
-    }, 1800 + Math.random() * 1200);
+    }
   };
 
   const handleScroll = (event) => {
@@ -198,8 +236,6 @@ export default function AIScreen({root}) {
     </View>
   );
 
-  const lastAssistantIndex = messages.map(m => m.role).lastIndexOf('assistant');
-
   return (
     <View style={styles.mainWrapper}>
       <KeyboardAvoidingView 
@@ -231,38 +267,14 @@ export default function AIScreen({root}) {
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
           >
-            {messages.map((msg, index) => {
-              const isLastAssistantMessage = index === lastAssistantIndex && !isTypingResponse;
-              
-              return (
-                <View key={msg.id} style={styles.messageGroup}>
-                  {isLastAssistantMessage && (
-                    <>
-                      <View style={styles.mascotWrapper}>
-                        <Animated.View style={{ transform: [{ translateY: duckAnim }] }}>
-                          <View style={styles.mascotScaler}>
-                            <RobotMascot state={mascotState} />
-                          </View>
-                        </Animated.View>
-                      </View>
-
-                      <Animated.View style={[styles.listeningTextContainer, { opacity: listenOpacity }]}>
-                        <Text style={styles.listeningText}>· I'm listening ·</Text>
-                      </Animated.View>
-                    </>
-                  )}
-                  <MessageBubble message={msg} />
-                </View>
-              );
-            })}
+            {messages.map((msg) => (
+              <View key={msg.id} style={styles.messageGroup}>
+                <MessageBubble message={msg} />
+              </View>
+            ))}
             
             {isTypingResponse && (
               <View style={styles.messageGroup}>
-                <View style={styles.mascotWrapper}>
-                  <View style={styles.mascotScaler}>
-                    <RobotMascot state="thinking" />
-                  </View>
-                </View>
                 <View style={styles.typingIndicator}>
                   <TypingDots />
                 </View>
@@ -347,7 +359,7 @@ export default function AIScreen({root}) {
 
           {renderSelectionRow(
             'TARGET ASSETS', 
-            ['BTC', 'ETH', 'SOL', 'BNB', 'All Coins'], 
+            availableAssets, 
             asset, 
             setAsset
           )}
@@ -412,40 +424,16 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 20,
     paddingBottom: 140,
-    paddingTop: 50,
+    paddingTop: 10, 
   },
   messageGroup: {
-    marginTop: 35, 
+    marginTop: 15, 
     marginBottom: 4,
     position: 'relative',
   },
-  mascotWrapper: {
-    position: 'absolute',
-    top: -75,
-    left: 12,
-    zIndex: -1,
-    height: 50,
-    width: 40,
-  },
-  listeningTextContainer: {
-    position: 'absolute',
-    top: -25,
-    left: 16,
-    zIndex: 5,
-  },
-  listeningText: {
-    color: '#4b5563',
-    fontSize: 9,
-    letterSpacing: 1.5,
-    textTransform: 'uppercase',
-  },
-  mascotScaler: {
-    transform: [{ scale: 0.40 }],
-    alignItems: 'center',
-    marginTop: -45,
-  },
   typingIndicator: {
     alignSelf: 'flex-start',
+    marginLeft: 10,
   },
   inputArea: {
     paddingHorizontal: 20,

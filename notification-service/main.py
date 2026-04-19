@@ -58,7 +58,6 @@ async def redis_listener():
     except Exception as fatal_e:
         print(f"[REDIS] FATAL CRASH: {fatal_e}", flush=True)
 
-# Modern FastAPI architecture for background tasks
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     task = asyncio.create_task(redis_listener())

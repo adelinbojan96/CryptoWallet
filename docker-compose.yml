@@ -76,3 +76,32 @@ services:
     command: uvicorn main:app --host 0.0.0.0 --port 8002
     depends_on:
       - gateway
+
+
+  ai-backend:
+    build: ./ai_backend
+    ports:
+      - "8003:8003"
+    volumes:
+      - ./ai_backend:/app
+    environment:
+      - REDIS_HOST=redis
+      - OLLAMA_HOST=host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    command: uvicorn main:app --host 0.0.0.0 --port 8003
+    depends_on:
+      - redis
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - default
+
+volumes:
+  ollama_data:

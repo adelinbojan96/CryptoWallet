@@ -1,0 +1,11 @@
+fastapi
+uvicorn
+redis
+pandas
+pandas-ta
+xgboost
+numpy
+requests
+python-dotenv
+pydantic
+scikit-learn

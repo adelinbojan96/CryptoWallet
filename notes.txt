@@ -1,53 +1,39 @@
-import { useState, useEffect } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+E vorba despre o aplicatie mobile unde vreau sa fac tranzactii de criptomonede printr-un prover si un verifier. Proverul este zkp calculator in diagrama mea. Scopul e cumpararea/vinderea sau transferul de monede de la o persoana la alta pastrand securitatea datelor (datele cum ar fi amount si balanta utilizatorilor nu se vor trimite niciodata in baza de date sau pe server) si folosind Zero Knowledge Proofs.
 
-const STORAGE_KEY = 'contacts_list';
 
-const DEFAULT_CONTACTS = [
-    { id: '1', name: 'Nelu',      address: '0x742d35Cc6634C0532925a3b844Bc9e7595f0bEb8', avatar: null, color: '#6366f1' },
-    { id: '2', name: 'Covrigelu', address: '0x8ba1f109551bD432803012645Ac136ddd64DBA72', avatar: null, color: '#f97316' },
-    { id: '3', name: 'Deutza',    address: '0xd1008AD229658FcfD095C0cd6cE25acf24Eb7902', avatar: null, color: '#ec4899' },
-    { id: '4', name: 'Linut',     address: '0x4464A83d08D8aA3217e5561948cbc5f3Fdd474d5', avatar: null, color: '#14b8a6' },
-];
 
-export function useContacts() {
-    const [contacts, setContacts] = useState(DEFAULT_CONTACTS);
+workflow:
 
-    useEffect(() => {
-        const loadContacts = async () => {
-            try {
-                const stored = await AsyncStorage.getItem(STORAGE_KEY);
-                if (stored) setContacts(JSON.parse(stored));
-            } catch (_) {}
-        };
-        loadContacts();
-    }, []);
+1) un utilizator doreste sa cumpere sau sa faca transfer.
 
-    const saveContacts = async (list) => {
-        try {
-            await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-        } catch (_) {}
-    };
 
-    const addContact = (name, address) => {
-        const palette = ['#6366f1', '#f97316', '#ec4899', '#14b8a6', '#8b5cf6', '#0ea5e9', '#f59e0b', '#10b981'];
-        const newContact = {
-            id: Date.now().toString(),
-            name: name.trim(),
-            address: address.trim(),
-            avatar: null,
-            color: palette[Math.floor(Math.random() * palette.length)],
-        };
-        const updated = [newContact, ...contacts];
-        setContacts(updated);
-        saveContacts(updated);
-    };
 
-    const deleteContact = (id) => {
-        const updated = contacts.filter(c => c.id !== id);
-        setContacts(updated);
-        saveContacts(updated);
-    };
+2) prin intermediul unui fast api (zkp calculator) mi se va genera un proof.
 
-    return { contacts, addContact, deleteContact };
-}
+despre proof:
+
+In python am un bloc de date care contine un root, amount, tokenId, fee precum si alte detalii ale celor doi. La final mi se va crea un proof si niste semnale publice care vor fi folosite la prover (Solidty contract).
+
+
+
+3) gateway trimite cerere la smart contracts, iar detaliile din blocul de python sunt verificate in urmatorul fel:
+
+exista un verifier scris in solidity care verifica oldRoot == currentRoot, si suma semnalelor publice e egala cu unu => transferul e unul reusit. mi se pare important sa folosesc asta pentru ca eu daca as fi admin, chiar daca as modifica date, eu nu pot insela sistemul, practic nu pot sa modific sumele existente.
+
+
+
+4) daca e reusit se accepta si pe blockchain voi avea scris un nou commitment cu o adresa, in caz negativ se va respinge.
+
+
+
+singurul loc unde am detalii importante despre ceilalti utilizatori este clientul si in zkp calculator. imi doresc sa l consider o enclava (zk calculator).
+
+
+
+note:
+
+-> la un transfer intre persoane folosesc cheia publica a altui utilizator pentru encryptare, cheie private pentru decryptare. astfel sumele se vad clar in client, dar encryptate pe server.
+
+-> la cumparare de criptomonede, am zis ca folosesc pentru simulare un liquidity pool pe mongo cu sume mari, se realizeaza un transfer-> liquidity pool da criptomonede, eu ofer usd. (deci am doua transferuri inregistrate pe blockchain)
+
+-> pentru simplitate, fiecare utilizator nou primeste 500 dolari virtuali pentru achizitionare/transfer.

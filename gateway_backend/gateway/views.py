@@ -30,7 +30,10 @@ load_dotenv()
 ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
 VISION_SERVICE_URL = os.environ.get("VISION_SERVICE_URL")
 
+# Fernet key used for not seeing the mail address directly on db
 FERNET_KEY = os.environ.get("FERNET_KEY")
+AI_SERVICE_URL = os.environ.get("AI_SERVICE_URL")
+
 if not FERNET_KEY:
     FERNET_KEY = Fernet.generate_key().decode()
 cipher = Fernet(FERNET_KEY.encode())
@@ -714,3 +717,46 @@ class PoolStatusProxyView(APIView):
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
+
+
+class AIChatProxyView(APIView):
+    permission_classes = [AllowAny]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            payload = request.data.copy()
+            print(f"\n[DEBUG] 1. Request primit de la mobil: {payload}")
+            print(f"[DEBUG] 2. AI_SERVICE_URL din .env este: {AI_SERVICE_URL}")
+
+            target_url = f"{AI_SERVICE_URL}/chat"
+            print(f"[DEBUG] 3. Gateway-ul încearcă să trimită POST către: {target_url}")
+
+            response = requests.post(
+                target_url,
+                json=payload,
+                timeout=120
+            )
+
+            print(f"[DEBUG] 4. AI Backend a răspuns cu Status Code: {response.status_code}")
+            print(f"[DEBUG] 5. Răspunsul brut de la AI: {response.text}\n")
+
+            if response.status_code != 200:
+                return Response(
+                    {"error": "AI Backend Error", "details": response.text},
+                    status=response.status_code
+                )
+
+            return Response(response.json(), status=response.status_code)
+
+        except requests.exceptions.RequestException as e:
+            print(f"\n[DEBUG-EROARE] 💥 AI Service nu a putut fi contactat: {str(e)}\n")
+            return Response(
+                {"error": "AI Service is offline or unreachable", "details": str(e)},
+                status=503
+            )
+        except Exception as e:
+            print(f"\n[DEBUG-EROARE] 💥 Eroare generală în Gateway: {str(e)}\n")
+            return Response(
+                {"error": "Internal Gateway Error", "details": str(e)},
+                status=500
+            )

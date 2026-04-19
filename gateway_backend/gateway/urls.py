@@ -21,19 +21,23 @@ from .views import (
     ContactListView,
     RequestContactView,
     AcceptContactView,
+    AIChatProxyView,
 )
 
 urlpatterns = [
+    # login/register
     path('login/', LoginView.as_view()),
     path('register/', RegisterView.as_view()),
     path('verify-identity/', GatewayVerificationProxy.as_view()),
     path('verify-email/<str:token>/', VerifyEmailView.as_view(), name='verify_email'),
     path('check-status/', CheckVerificationStatusView.as_view(), name='check_status'),
     path('google-auth/', GoogleAuthView.as_view()),
+    # trading
     path('trade/initiate/', ZkInitiateProxyView.as_view(), name='initiate_proxy'),
     path('trade/accept/', ZkAcceptProxyView.as_view(), name='accept_proxy'),
     path('trade/', ZkTradeProxyView.as_view(), name='trade_proxy'),
     path('zk-register/', ZkRegisterProxyView.as_view(), name='zk_register_proxy'),
+    # account checking
     path('wallet/balance/<int:user_id>/', BalanceView.as_view()),
     path('metadata/', UserMetadataView.as_view(), name='user_metadata'),
     path('update-user/', UpdateUserView.as_view(), name='update_user'),
@@ -42,7 +46,10 @@ urlpatterns = [
     path('trade/get-proofs/', ZkGetProofsProxyView.as_view(), name='get_proofs_proxy'),
     path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves'),
     path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
+    # contacts
     path('contacts/', ContactListView.as_view(), name='contact_list'),
     path('contacts/request/', RequestContactView.as_view(), name='request_contact'),
     path('contacts/accept/', AcceptContactView.as_view(), name='accept_contact'),
+    # ai
+    path('vola/chat/', AIChatProxyView.as_view(), name='vola_chat_proxy'),
 ]
