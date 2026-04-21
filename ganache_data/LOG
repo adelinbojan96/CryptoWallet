@@ -1,9 +1,5 @@
-2026/04/18-12:21:25.985713 7fe2d0ffc6c0 Recovering log #116
-2026/04/18-12:21:25.986046 7fe2d0ffc6c0 Level-0 table #118: started
-2026/04/18-12:21:25.987303 7fe2d0ffc6c0 Level-0 table #118: 6618 bytes OK
-2026/04/18-12:21:25.988980 7fe2d0ffc6c0 Delete type=0 #116
-2026/04/18-12:21:25.988996 7fe2d0ffc6c0 Delete type=3 #114
-2026/04/18-12:21:25.989071 7fe2cfffa6c0 Compacting 4@0 + 1@1 files
-2026/04/18-12:21:25.997263 7fe2cfffa6c0 Generated table #120@0: 3914 keys, 1191637 bytes
-2026/04/18-12:21:25.997272 7fe2cfffa6c0 Compacted 4@0 + 1@1 files => 1191637 bytes
-2026/04/18-12:21:25.998051 7fe2cfffa6c0 compacted to: files[ 0 1 0 0 0 0 0 ]
+2026/04/21-12:02:01.110051 7f42c13fd6c0 Recovering log #123
+2026/04/21-12:02:01.110289 7f42c13fd6c0 Level-0 table #125: started
+2026/04/21-12:02:01.111155 7f42c13fd6c0 Level-0 table #125: 6613 bytes OK
+2026/04/21-12:02:01.112792 7f42c13fd6c0 Delete type=0 #123
+2026/04/21-12:02:01.112826 7f42c13fd6c0 Delete type=3 #121

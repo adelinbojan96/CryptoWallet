@@ -4,8 +4,19 @@ import os
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from redis import asyncio as aioredis
+import aio_pika
+from aio_pika import ExchangeType
 
-REDIS_URL = os.getenv("REDIS_URL", "redis://redis:6379")
+REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
+REDIS_URL = f"redis://{REDIS_HOST}:6379"
+
+RABBIT_USER = os.getenv("RABBITMQ_USER", "guest")
+RABBIT_PASS = os.getenv("RABBITMQ_PASS", "guest")
+RABBIT_HOST = os.getenv("RABBITMQ_HOST", "localhost")
+RABBIT_PORT = os.getenv("RABBITMQ_PORT", "5672")
+
+RABBIT_URL = f"amqp://{RABBIT_USER}:{RABBIT_PASS}@{RABBIT_HOST}:{RABBIT_PORT}/"
+
 
 class ConnectionManager:
     def __init__(self):
@@ -31,9 +42,38 @@ class ConnectionManager:
                 print(f"[WS] FAILED: Could not send to User {user_id}: {e}", flush=True)
                 self.disconnect(user_id)
         else:
-            print(f"[WS] DROPPED: User {user_id} is not connected.", flush=True)
+            print(f"[WS] DROPPED: User {user_id} is not connected on this node.", flush=True)
 
 manager = ConnectionManager()
+
+async def rabbit_listener():
+    print("[RABBIT] Starting RabbitMQ listener...", flush=True)
+    while True:
+        try:
+            connection = await aio_pika.connect_robust(RABBIT_URL)
+
+            print("[RABBIT] SUCCESS! Connected to RabbitMQ!", flush=True)
+
+            async with connection:
+                channel = await connection.channel()
+                exchange = await channel.declare_exchange(
+                    "notifications_exchange", 
+                    ExchangeType.FANOUT, 
+                    durable=True
+                )
+                queue = await channel.declare_queue(exclusive=True)
+                await queue.bind(exchange)
+
+                async with queue.iterator() as queue_iter:
+                    async for message in queue_iter:
+                        async with message.process():
+                            data = json.loads(message.body)
+                            user_id = data.get("target_user_id") or data.get("user_id")
+                            if user_id:
+                                await manager.send_notification(int(user_id), data)
+        except Exception as e:
+            print(f"[RABBIT] Connection failed, retrying in 5s: {e}", flush=True)
+            await asyncio.sleep(5)
 
 async def redis_listener():
     print("[REDIS] Starting Redis listener task...", flush=True)
@@ -58,11 +98,15 @@ async def redis_listener():
     except Exception as fatal_e:
         print(f"[REDIS] FATAL CRASH: {fatal_e}", flush=True)
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(redis_listener())
+    redis_task = asyncio.create_task(redis_listener())
+    rabbit_task = asyncio.create_task(rabbit_listener())
+
     yield
-    task.cancel()
+    redis_task.cancel()
+    rabbit_task.cancel()
 
 app = FastAPI(lifespan=lifespan)
 

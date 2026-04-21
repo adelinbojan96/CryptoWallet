@@ -8,7 +8,10 @@ import psycopg2
 import redis
 import requests
 import pika
+import asyncio
+import websockets
 
+from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import User
 from django.core import signing
 from django.core.mail import send_mail
@@ -74,6 +77,37 @@ class UserInfoProxyView(APIView):
         except UserProfile.DoesNotExist:
             return Response({"error": "User not found for this address"}, status=404)
 
+class NotificationProxyConsumer(AsyncWebsocketConsumer):
+    async def connect(self):
+        await self.accept()
+        user_id = self.scope['url_route']['kwargs']['user_id']
+        target_url = f"ws://notifications-service:8000/ws/notifications/{user_id}"
+        
+        try:
+            self.backend_ws = await websockets.connect(target_url)
+            self.listen_task = asyncio.create_task(self.listen_to_backend())
+        except Exception as e:
+            print(f"Eroare la conectarea proxy-ului WS: {e}")
+            await self.close()
+
+    async def listen_to_backend(self):
+        try:
+            while True:
+                message = await self.backend_ws.recv()
+                await self.send(text_data=message)
+        except websockets.exceptions.ConnectionClosed:
+            await self.close()
+
+    async def disconnect(self, close_code):
+        if hasattr(self, 'listen_task'):
+            self.listen_task.cancel()
+        if hasattr(self, 'backend_ws'):
+            await self.backend_ws.close()
+
+    async def receive(self, text_data=None, bytes_data=None):
+        if hasattr(self, 'backend_ws'):
+            await self.backend_ws.send(text_data)
+
 class ZkInitiateProxyView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -88,12 +122,19 @@ class ZkInitiateProxyView(APIView):
             payload["sender_id"] = request.user.id
             payload["sender_address"] = request.user.profile.wallet_address
 
-            #might delete later
-            if "amount" in payload:
-                del payload["amount"]
-
             response = requests.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload)
             zk_data = response.json()
+
+            rmq_transfer_payload = {
+                "type": "transfer_request",
+                "user_id": profile.user.id,
+                "pending_id": zk_data.get("pending_id"),
+                "encrypted_payload": payload.get("encrypted_payload"),
+                "sender_address": payload["sender_address"],
+                "sender_id": payload["sender_id"],
+                "token_id": payload.get("token_id")
+            }
+            publish_to_rabbitmq("notifications_exchange", rmq_transfer_payload)
 
             if response.status_code == 200 and profile.expo_push_token:
                 push_payload = {
@@ -102,7 +143,7 @@ class ZkInitiateProxyView(APIView):
                     "title": "Incoming Transfer",
                     "body": f"Transfer incoming from {payload['sender_address'][:6]}...",
                     "data": {
-                        "type": "PAYMENT_RECEIVED",
+                        "type": "transfer_request",
                         "pending_id": zk_data.get("pending_id"),
                         "encrypted_payload": payload.get("encrypted_payload"),
                         "sender_address": payload["sender_address"],
@@ -165,34 +206,6 @@ class ZkRegisterProxyView(APIView):
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
-
-class GatewayVerificationProxy(APIView):
-    parser_classes = (MultiPartParser, FormParser)
-    def post(self, request, *args, **kwargs):
-        if 'id_card' not in request.FILES or 'selfie' not in request.FILES:
-            return Response({"error": "Missing images"}, status=400)
-
-        files_payload = {
-            'id_card': (
-                request.FILES['id_card'].name,
-                request.FILES['id_card'],
-                request.FILES['id_card'].content_type
-            ),
-            'selfie': (
-                request.FILES['selfie'].name,
-                request.FILES['selfie'],
-                request.FILES['selfie'].content_type
-            )
-        }
-
-        try:
-            response = requests.post(VISION_SERVICE_URL, files=files_payload)
-            return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
-            return Response(
-                {"error": "Vision Service Unavailable", "details": str(e)},
-                status=503
-            )
 
 class GoogleAuthView(APIView):
     permission_classes = [AllowAny]
@@ -592,19 +605,15 @@ class ContactListView(APIView):
         except UserProfile.DoesNotExist:
             return Response({"error": "User with this address not found"}, status=404)
 
-def publish_to_rabbitmq(queue_name, payload):
+def publish_to_rabbitmq(exchange_name, payload): 
     try:
         connection = pika.BlockingConnection(pika.ConnectionParameters(host=os.getenv("RABBITMQ_HOST", "localhost")))
         channel = connection.channel()
-        channel.queue_declare(
-            queue=queue_name,
-            durable=True,
-            arguments={'x-message-ttl': 172800000}
-        )
+        channel.exchange_declare(exchange=exchange_name, exchange_type='fanout', durable=True)
 
         channel.basic_publish(
-            exchange='',
-            routing_key=queue_name,
+            exchange=exchange_name, 
+            routing_key='',         
             body=json.dumps(payload),
             properties=pika.BasicProperties(delivery_mode=2)
         )
@@ -643,7 +652,7 @@ class RequestContactView(APIView):
             "requester_wallet": requester_wallet,
             "target_user_id": target_user_id
         }
-        publish_to_rabbitmq(f"pending_contacts_user_{target_user_id}", rmq_payload)
+        publish_to_rabbitmq("notifications_exchange", rmq_payload)
         return Response({"status": "success", "message": "Contact request sent."}, status=200)
 
 class AcceptContactView(APIView):
@@ -676,7 +685,7 @@ class AcceptContactView(APIView):
                     contact_user=current_user
                 )
 
-            publish_to_rabbitmq(f"pending_contacts_user_{requester_id}", {
+            publish_to_rabbitmq("notifications_exchange", {
                 "type": "CONTACT_ACCEPTED",
                 "target_user_id": requester_id,
                 "accepted_by_id": current_user.id
@@ -755,7 +764,7 @@ class AIChatProxyView(APIView):
                 status=503
             )
         except Exception as e:
-            print(f"\n[DEBUG-EROARE] 💥 Eroare generală în Gateway: {str(e)}\n")
+            print(f"\n[DEBUG-EROARE] Eroare generală în Gateway: {str(e)}\n")
             return Response(
                 {"error": "Internal Gateway Error", "details": str(e)},
                 status=500

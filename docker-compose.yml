@@ -7,7 +7,7 @@ services:
       - "8088:8088"
     volumes:
       - ./gateway_backend:/app
-    command: python manage.py runserver 0.0.0.0:8088
+    command: daphne -b 0.0.0.0 -p 8088 config.asgi:application
     env_file:
       - .env
 
@@ -102,6 +102,22 @@ services:
       - ollama_data:/root/.ollama
     networks:
       - default
+
+  notifications-service:
+    build: ./notifications_backend
+    ports:
+      - "8004:8000"
+    volumes:
+      - ./notifications_backend:/app
+    environment:
+      - REDIS_HOST=redis
+      - RABBITMQ_HOST=rabbitmq
+      - RABBITMQ_USER=guest
+      - RABBITMQ_PASS=guest
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+    depends_on:
+      - redis
+      - rabbitmq
 
 volumes:
   ollama_data:

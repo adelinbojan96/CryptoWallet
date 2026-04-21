@@ -1,0 +1,6 @@
+fastapi
+uvicorn[standard]
+redis
+websockets
+aio_pika
+python-dotenv

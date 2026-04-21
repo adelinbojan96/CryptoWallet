@@ -14,3 +14,6 @@ cffi>=2.0.0
 pycparser
 redis
 pika
+channels
+daphne
+websockets

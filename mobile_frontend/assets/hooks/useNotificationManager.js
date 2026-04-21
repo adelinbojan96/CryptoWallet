@@ -10,6 +10,18 @@ export function useNotificationManager(user) {
     const [notifications, setNotifications] = useState([]);
     const [hasUnread, setHasUnread] = useState(false);
     const [isProcessing, setIsProcessing] = useState(false);
+    
+    const updateNotifications = useCallback(async (newNotif) => {
+        setNotifications(prevNotifications => {
+            const updatedList = [newNotif, ...prevNotifications];
+            
+            AsyncStorage.setItem(`notifications_${user?.id}`, JSON.stringify(updatedList))
+                .catch(err => console.error("Eroare la salvarea în AsyncStorage:", err));
+            
+            return updatedList;
+        });
+        setHasUnread(true); 
+    }, [user?.id]);
 
     const loadNotifications = useCallback(async () => {
         if (!user?.id) return;
@@ -31,112 +43,66 @@ export function useNotificationManager(user) {
 
         loadNotifications();
 
-        const stompClient = new Client({
-            brokerURL: process.env.EXPO_PUBLIC_STOMP_URL || 'ws://100.126.72.9:15674/ws',
-            connectHeaders: {
-                login: 'guest',
-                passcode: 'guest',
-                host: '/'
-            },
-            forceBinaryWSFrames: true,
-            appendMissingNULLonIncoming: true,
+        const wsUrl = `ws://100.126.72.9:8088/ws/notifications/${user.id}`;
+        const socket = new WebSocket(wsUrl);
 
-            //debug: (str) => { console.log('STOMP DEBUG:', str); },
-            
-            heartbeatIncoming: 4000,
-            heartbeatOutgoing: 4000,
-            onConnect: () => {
-                //console.log(`STOMP Connected! Subscribing for User ID: ${user.id}`);
+        socket.onmessage = async (event) => {
+            try {
+                const data = JSON.parse(event.data);
+                let newNotif = null;
 
-                // money transfer
-                stompClient.subscribe(`/amq/queue/pending_transfers_user_${user.id}`, async (message) => {
-                    //console.log("RECEIVED: Money Transfer Message");
-                    try {
-                        const data = JSON.parse(message.body);
-                        const decrypted = await WalletService.decryptL1Data(data.encrypted_payload);
-                        const payload = JSON.parse(decrypted);
-                        const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-
-                        const newNotif = {
-                            id: Date.now().toString(),
-                            type: 'transfer_request',
-                            pending_id: data.pending_id,
-                            amount: formatUnits(payload.amount, 18),
-                            raw_amount: payload.amount,
-                            symbol: payload.symbol,
-                            sender_address: data.sender_address,
-                            date: new Date().toLocaleString(),
-                            read: false,
-                            raw_pending_tx: data,
-                            decrypted_payload: payload 
-                        };
-
-                        updateNotifications(newNotif);
-                        message.ack();
-                    } catch (error) {
-                        console.error("STOMP Transfer Processing Error:", error);
-                    }
-                }, { ack: 'client' });
-
-                // contacts 
-                stompClient.subscribe(`/amq/queue/pending_contacts_user_${user.id}`, (message) => {
-                    //console.log("RECEIVED: Contact Message", message.body);
-                    try {
-                        const data = JSON.parse(message.body);
-                        let newNotif = null;
-
-                        if (data.type === 'CONTACT_REQUEST') {
-                            newNotif = {
-                                id: Date.now().toString() + '_req',
-                                type: 'CONTACT_REQUEST',
-                                requester_id: data.requester_id,
-                                requester_wallet: data.requester_wallet,
-                                date: new Date().toLocaleString(),
-                                read: false,
-                            };
-                        } else if (data.type === 'CONTACT_ACCEPTED') {
-                            newNotif = {
-                                id: Date.now().toString() + '_acc',
-                                type: 'CONTACT_ACCEPTED',
-                                accepted_by_id: data.accepted_by_id,
-                                date: new Date().toLocaleString(),
-                                read: false,
-                            };
-                        }
-
-                        if (newNotif) {
-                            //console.log("Adding Contact Notification to State");
-                            updateNotifications(newNotif);
-                        }
-                        message.ack();
-                    } catch (error) {
-                        console.error("STOMP Contact Processing Error:", error);
-                    }
-                }, { ack: 'client' });
-            },
-            onStompError: (frame) => {
-                //console.error('STOMP Protocol Error:', frame.headers['message']);
-            },
-            onWebSocketClose: () => {
-                //console.log("WebSocket Closed");
-            }
-        });
-
-        const updateNotifications = (newNotif) => {
-            setNotifications(prev => {
-                if (newNotif.pending_id && prev.some(n => n.pending_id === newNotif.pending_id)) {
-                    //console.log("Duplicate notification skipped");
-                    return prev;
+                if (data.type === 'CONTACT_REQUEST') {
+                    newNotif = {
+                        id: Date.now().toString() + '_req',
+                        type: 'CONTACT_REQUEST',
+                        requester_id: data.requester_id,
+                        requester_wallet: data.requester_wallet,
+                        date: new Date().toLocaleString(),
+                        read: false,
+                    };
+                } else if (data.type === 'CONTACT_ACCEPTED') {
+                    newNotif = {
+                        id: Date.now().toString() + '_acc',
+                        type: 'CONTACT_ACCEPTED',
+                        accepted_by_id: data.accepted_by_id,
+                        date: new Date().toLocaleString(),
+                        read: false,
+                    };
                 }
-                const updated = [newNotif, ...prev];
-                AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
-                return updated;
-            });
-            setHasUnread(true);
+
+                else if (data.encrypted_payload && data.pending_id) {
+                    const decrypted = await WalletService.decryptL1Data(data.encrypted_payload);
+                    const payload = JSON.parse(decrypted);
+                    const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
+
+                    newNotif = {
+                        id: Date.now().toString(),
+                        type: 'transfer_request',
+                        pending_id: data.pending_id,
+                        amount: formatUnits(payload.amount, 18),
+                        raw_amount: payload.amount,
+                        symbol: payload.symbol,
+                        sender_address: data.sender_address,
+                        date: new Date().toLocaleString(),
+                        read: false,
+                        raw_pending_tx: data,
+                        decrypted_payload: payload
+                    };
+                }
+
+                if (newNotif) {
+                    updateNotifications(newNotif);
+                }
+
+            } catch (error) {
+                console.error("Eroare la procesarea notificării din WebSocket:", error);
+            }
         };
 
-        stompClient.activate();
-        return () => stompClient.deactivate();
+        socket.onclose = () => {
+            console.log("WebSocket s-a deconectat.");
+        };
+        return () => socket.close();
     }, [user?.id, loadNotifications]);
 
     const clearNotifications = async () => {
@@ -249,7 +215,7 @@ export function useNotificationManager(user) {
             const newReceiverBalance = (BigInt(rBal) + BigInt(amountWei)).toString();
 
             const myPubKey = user.public_key || user.publicKey;
-            if (!myPubKey) throw new Error("Lipseste cheia ta publica din profil.");
+            if (!myPubKey) throw new Error("Lipseste cheia publica din profil.");
 
             const encSender = await WalletService.encryptDataForAddress(
                 JSON.stringify({ balance: newSenderBalance, salt: senderSalt, nonce: parseInt(senderNonce) + 1 }),

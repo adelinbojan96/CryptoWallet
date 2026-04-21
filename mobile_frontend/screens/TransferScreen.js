@@ -154,7 +154,11 @@ export default function TransferScreen({ route }) {
             }
 
             const userData = await userReq.json();
-
+            if(!userData) {
+                Alert.alert("Error", "Recipient has not set up their account to receive transfers.");
+                setIsGeneratingProof(false);
+                return;
+            }
             const payloadToEncrypt = JSON.stringify({
                 amount: weiAmount, symbol: selectedAsset.symbol, token_id: selectedAsset.token_id,
                 sender_pub_key: user.public_key || user.publicKey, sender_balance: selectedAsset.raw_balance || "0",
@@ -490,7 +494,7 @@ const styles = StyleSheet.create({
     resultAvatar: { width: 36, height: 36, borderRadius: 18, backgroundColor: 'transparent', alignItems: 'center', justifyContent: 'center', overflow: 'hidden', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)' },
     resultAvatarImage: { width: '100%', height: '100%', resizeMode: 'cover' },
     resultName: { color: 'white', fontSize: 14, fontWeight: 'bold' },
-    resultAddress: { color: '#8A95A7', fontSize: 11, marginTop: 2, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    resultAddress: { color: '#8A95A7', fontSize: 11, marginTop: 2, fontFamily: 'monospace' },
     noResultText: { color: '#8A95A7', textAlign: 'center', marginTop: 20, marginBottom: 10, fontSize: 13 },
 
     qrButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, height: 46, borderRadius: 14, backgroundColor: 'rgba(200, 230, 46, 0.1)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.2)', width: 90 },
@@ -516,7 +520,6 @@ const styles = StyleSheet.create({
     assetSelector: { backgroundColor: 'rgba(26, 41, 66, 0.35)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.35)', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     assetSelectorLeft:   { flexDirection: 'row', alignItems: 'center', gap: 14 },
     
-    // Updated Coin Container and Image Styles
     assetIconLarge:      { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: 'transparent' },
     coinImageFull:       { width: '100%', height: '100%', resizeMode: 'contain' },
     assetIconTextLarge:  { color: '#C8E62E', fontSize: 24, fontWeight: 'bold' },
@@ -540,6 +543,6 @@ const styles = StyleSheet.create({
 
     loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 9999, elevation: 10 },
     loadingGif:  { width: 150, height: 150 },
-    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
     subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
 });
