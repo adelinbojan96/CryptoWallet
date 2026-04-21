@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Client } from '@stomp/stompjs';
 import { WalletService } from '../../components/WalletService';
 import * as SecureStore from "expo-secure-store";
 import { ethers } from 'ethers';

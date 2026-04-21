@@ -103,7 +103,7 @@ export function ValueCard({ data }) {
 
     const accentColor = isProfit ? '#4ADE80' : '#F87171';
     const accentRgb   = isProfit ? '74,222,128' : '248,113,113';
-
+    
     const chartConfig = {
         backgroundGradientFromOpacity : 0,
         backgroundGradientToOpacity   : 0,
@@ -146,7 +146,8 @@ export function ValueCard({ data }) {
                 <Text style={[styles.plAbs, { color: accentColor }]}>
                     {formatAbsUSD(profitAbs)}
                 </Text>
-                <Text style={styles.plLabel}>{isProfit ? "  Bullish Trend" : "  Bearish Trend"}</Text>
+                <Text style={styles.plLabel}>   vs 7 days ago</Text>
+                <Text style={[styles.trendLabel, { color: accentColor }]}>{isProfit ? "  Bullish Trend" : "  Bearish Trend"}</Text>
             </View>
 
             <View style={styles.chartWrapper}>
@@ -239,7 +240,12 @@ const styles = StyleSheet.create({
         fontSize: 14,
         fontWeight: '400',
     },
-
+    trendLabel: {
+        fontSize: 14,
+        fontWeight: '400',
+        textAlign: 'right',
+        flex: 1,
+    },
     chartWrapper: {
         width: screenWidth,
         overflow: 'hidden',
