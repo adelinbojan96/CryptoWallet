@@ -688,6 +688,47 @@ class PoolStatusProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 
+class PublicTokensView(APIView):
+    permission_classes = [AllowAny]
+    def get(self, request):
+        try:
+            db_url = os.environ.get("DATABASE_URL")
+            conn = psycopg2.connect(db_url)
+            cursor = conn.cursor()
+            cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE;")
+            
+            tokens_info = []
+            ui_colors = ["#22C55E", "#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5"]
+            r = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
+
+            for row in cursor.fetchall():
+                t_id, slug, ticker, name = row
+                redis_data = r.get(f"price:{slug}")
+                current_price = 1.0 if t_id == 0 else 0.0 
+                image_url = ""
+
+                if redis_data and t_id != 0:
+                    try:
+                        parsed_data = json.loads(redis_data)
+                        current_price = float(parsed_data.get("current_price", 0))
+                        image_url = parsed_data.get("image", "")
+                    except:
+                        pass
+
+                tokens_info.append({
+                    "token_id": t_id,
+                    "name": name,
+                    "ticker": ticker.upper(),
+                    "color": ui_colors[t_id % len(ui_colors)],
+                    "current_price": current_price,
+                    "image": image_url
+                })
+                
+            conn.close()
+            return Response({"status": "success", "tokens": tokens_info})
+        except Exception as e:
+            return Response({"status": "error", "message": str(e)}, status=500)
+
 class AIChatProxyView(APIView):
     permission_classes = [AllowAny]
 

@@ -153,7 +153,7 @@ def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiv
 def get_pool_status(request):
     try:
         token_id = int(request.GET.get('token_id', 0))
-        pool_acc = db.accounts.find_one({"user_id": 0, "token_id": token_id})
+        pool_acc = db.accounts.find_one({"account_id": token_id})
         
         if not pool_acc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
@@ -162,7 +162,6 @@ def get_pool_status(request):
 
         first_empty = db.accounts.find_one({
             "account_id": {"$gte": 32},
-            "commitment": zero_comm,
             "encrypted_state": "" 
         })
         
@@ -392,13 +391,13 @@ def get_merkle_leaves(request):
 @csrf_exempt
 def get_transfer_proofs(request):
     data = json.loads(request.body)
-    s_idx = int(data['sender_account_id'])
-    r_idx = int(data['receiver_account_id'])
-    amount = int(data['amount'])
+    s_idx = int(data.get('sender_account_id', 0))
+    r_idx = int(data.get('receiver_account_id', 0))
+    amount = int(data.get('amount', 0))
     token_id = int(data.get('token_id', 0))
-    sender_balance = int(data['sender_balance'])
-    sender_salt = data['sender_salt']
-    sender_nonce = int(data['sender_nonce'])
+    sender_balance = int(data.get('sender_balance', 0))
+    sender_salt = data.get('sender_salt', '0')
+    sender_nonce = int(data.get('sender_nonce', 0))
 
     accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
     zero_comm = get_commitment(0, 0, 0, 0)

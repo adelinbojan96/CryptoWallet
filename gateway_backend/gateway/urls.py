@@ -19,6 +19,7 @@ from .views import (
     AcceptContactView,
     AIChatProxyView,
     SyncAccountsProxyView,
+    PublicTokensView,
 )
 
 urlpatterns = [
@@ -40,6 +41,7 @@ urlpatterns = [
     path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves'),
     path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
     path('sync-accounts/', SyncAccountsProxyView.as_view(), name='sync_accounts_proxy'),
+    path('public-tokens/', PublicTokensView.as_view(), name='public_tokens'),
     # contacts
     path('contacts/', ContactListView.as_view(), name='contact_list'),
     path('contacts/request/', RequestContactView.as_view(), name='request_contact'),
