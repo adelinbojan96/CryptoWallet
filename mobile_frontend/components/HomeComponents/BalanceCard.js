@@ -8,24 +8,23 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Eye, EyeOff, Clock } from 'lucide-react-native';
 import { AuthContext } from '../AccountDetails';
 import { ethers } from 'ethers';
-import { WalletService } from '../WalletService';
-import { WalletCache } from '../WalletCache';
+import { useAccountScanner } from '../../assets/hooks/useAccountScanner'; 
 
 export function BalanceCard({ username, wallet_address }) {
     const { user } = useContext(AuthContext);
+    const { scanBlockchainState, isScanning } = useAccountScanner(); 
     const [showDetails, setShowDetails] = useState(false);
     const [timeLeft, setTimeLeft] = useState(0);
     const [balance, setBalance] = useState("0.00");
-    const [isLoading, setIsLoading] = useState(false);
     const flipAnimation = useRef(new Animated.Value(0)).current;
-    const shouldRefreshRef = useRef(false);
+    const hasScannedThisFlip = useRef(false);
+
     const displayName = username || 'Unknown User';
 
     const frontInterpolate = flipAnimation.interpolate({
         inputRange: [0, 180],
         outputRange: ['0deg', '180deg'],
     });
-
     const backInterpolate = flipAnimation.interpolate({
         inputRange: [0, 180],
         outputRange: ['180deg', '360deg'],
@@ -34,127 +33,77 @@ export function BalanceCard({ username, wallet_address }) {
     const frontAnimatedStyle = { transform: [{ rotateY: frontInterpolate }] };
     const backAnimatedStyle = { transform: [{ rotateY: backInterpolate }] };
 
-    const fetchBlockchainBalance = useCallback(async (forceRefresh = false) => {
-        if (!user?.id) return;
+    const performClientSideScan = useCallback(async () => {
+        if (!user?.private_key || hasScannedThisFlip.current) return;
 
-        setIsLoading(true);
+        hasScannedThisFlip.current = true; 
         try {
-            const userId = user.id;
-            const cacheKey = `usd_balance_${userId}`;
+            const allBalances = await scanBlockchainState(user.private_key);
 
-            if (forceRefresh) {
-                await WalletCache.delete(cacheKey);
-            }
-
-            const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/wallet/balance/${userId}/`);
-
-            if (response.ok) {
-                const data = await response.json();
-                if (data.encrypted_usd_state) {
-                    const decryptedState = await WalletCache.getOrDecrypt(
-                        cacheKey,
-                        data.encrypted_usd_state,
-                        WalletService.decryptL1Data
-                    );
-
-                    let stateObj = decryptedState;
-                    if (typeof decryptedState === 'string') {
-                        try {
-                            stateObj = JSON.parse(decryptedState);
-                        } catch (e) {
-                            stateObj = { balance: "0" };
-                        }
-                    }
-
-                    const stringBalance = String(stateObj.balance || "0");
-                    const formattedBalance = formatUnits(stringBalance, 18);
-                    setBalance(parseFloat(formattedBalance).toFixed(2));
-                } else {
-                    setBalance("0.00");
-                }
+            if (allBalances && allBalances[0]) {
+                const rawBalance = allBalances[0].balance;
+                const formatted = ethers.utils ? ethers.utils.formatUnits(rawBalance, 18) : ethers.formatUnits(rawBalance, 18);
+                setBalance(parseFloat(formatted).toFixed(2));
+            } else {
+                setBalance("0.00");
             }
         } catch (error) {
-            console.error("BalanceCard Error:", error);
-        } finally {
-            setIsLoading(false);
+            console.error("Scan failed:", error);
         }
-    }, [user]);
+    }, [user, scanBlockchainState]);
 
     useEffect(() => {
-        const subscription = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
-            if (showDetails) {
-                fetchBlockchainBalance(true);
-            } else {
-                shouldRefreshRef.current = true;
-            }
+        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
+            hasScannedThisFlip.current = false; 
+            if (showDetails) performClientSideScan();
         });
-
-        return () => subscription.remove();
-    }, [showDetails, fetchBlockchainBalance]);
+        return () => sub.remove();
+    }, [showDetails, performClientSideScan]);
 
     useEffect(() => {
         let interval;
 
-        if (showDetails && user?.id) {
+        if (showDetails) {
             setTimeLeft(30);
-
-            const force = shouldRefreshRef.current;
-            fetchBlockchainBalance(force);
-            shouldRefreshRef.current = false;
+            performClientSideScan(); 
+            
+            Animated.spring(flipAnimation, {
+                toValue: 180, friction: 8, tension: 10, useNativeDriver: true
+            }).start();
 
             interval = setInterval(() => {
                 setTimeLeft((prev) => {
                     if (prev <= 1) {
-                        setShowDetails(false);
+                        clearInterval(interval);
+                        setShowDetails(false); 
                         return 0;
                     }
                     return prev - 1;
                 });
             }, 1000);
         } else {
+            hasScannedThisFlip.current = false; 
             Animated.spring(flipAnimation, {
-                toValue: 0,
-                friction: 8,
-                tension: 10,
-                useNativeDriver: true
+                toValue: 0, friction: 8, tension: 10, useNativeDriver: true
             }).start();
         }
 
-        return () => {
-            if (interval) clearInterval(interval);
-        };
-    }, [showDetails, user?.id, fetchBlockchainBalance]);
-
-    useEffect(() => {
-        if (showDetails) {
-            Animated.spring(flipAnimation, {
-                toValue: 180,
-                friction: 8,
-                tension: 10,
-                useNativeDriver: true
-            }).start();
-        }
+        return () => clearInterval(interval);
     }, [showDetails]);
 
     const handleAuth = async () => {
         try {
             const hasHardware = await LocalAuthentication.hasHardwareAsync();
-            if (!hasHardware) {
-                setShowDetails(true);
-                return;
-            }
+            if (!hasHardware) { setShowDetails(true); return; }
+            
             const result = await LocalAuthentication.authenticateAsync({
                 promptMessage: 'Confirm identity to view balance',
                 fallbackLabel: 'Use Passcode',
             });
-            if (result.success) {
-                setShowDetails(true);
-            } else {
-                Alert.alert('Authentication failed');
-            }
+
+            if (result.success) setShowDetails(true);
         } catch (error) {
-            Alert.alert("Error", "An error occurred during authentication.");
+            Alert.alert("Error", "Authentication error.");
         }
     };
 
@@ -184,12 +133,7 @@ export function BalanceCard({ username, wallet_address }) {
                 </Animated.View>
 
                 <Animated.View style={[styles.cardFace, styles.backCard, backAnimatedStyle]}>
-                    <LinearGradient
-                        colors={['#C8E62E', '#A8C61E']}
-                        start={{ x: 0, y: 0 }}
-                        end={{ x: 1, y: 1 }}
-                        style={styles.gradientCard}
-                    >
+                    <LinearGradient colors={['#C8E62E', '#A8C61E']} style={styles.gradientCard}>
                         <View style={styles.headerRow}>
                             <Text style={styles.label}>Private Balance (USD)</Text>
                             <View style={styles.blackChip}>
@@ -198,16 +142,14 @@ export function BalanceCard({ username, wallet_address }) {
                             </View>
                         </View>
 
-                        {isLoading ? (
+                        {isScanning ? (
                             <ActivityIndicator size="small" color="#0F1B2D" style={{ marginTop: 8, marginBottom: 24 }} />
                         ) : (
                             <Text style={styles.balanceText}>${balance}</Text>
                         )}
 
                         {wallet_address && (
-                            <Text style={styles.walletText}>
-                                Wallet address: {wallet_address}
-                            </Text>
+                            <Text style={styles.walletText}>Wallet address: {wallet_address}</Text>
                         )}
                     </LinearGradient>
                 </Animated.View>

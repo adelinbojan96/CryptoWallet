@@ -11,6 +11,8 @@ import pika
 import asyncio
 import websockets
 
+from eth_account.messages import encode_defunct
+from web3 import Web3
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.contrib.auth.models import User
 from django.core import signing
@@ -58,24 +60,6 @@ def decrypt_val(val):
 
 def hash_val(val):
     return hashlib.sha256(val.lower().encode()).hexdigest() if val else ""
-
-class UserInfoProxyView(APIView):
-    permission_classes = [IsAuthenticated]
-
-    def get(self, request):
-        wallet_address = request.query_params.get('address')
-
-        if not wallet_address:
-            return Response({"error": "Address parameter is required"}, status=400)
-
-        try:
-            profile = UserProfile.objects.get(wallet_address__iexact=wallet_address)
-            return Response({
-                "username": profile.user.username,
-                "public_key": profile.public_key
-            }, status=200)
-        except UserProfile.DoesNotExist:
-            return Response({"error": "User not found for this address"}, status=404)
 
 class NotificationProxyConsumer(AsyncWebsocketConsumer):
     async def connect(self):
@@ -197,12 +181,13 @@ class ZkTradeProxyView(APIView):
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
-class ZkRegisterProxyView(APIView):
+class SyncAccountsProxyView(APIView):
     permission_classes = [AllowAny]
 
-    def post(self, request, *args, **kwargs):
+    def get(self, request, *args, **kwargs):
         try:
-            response = requests.post(f"{ZK_SERVICE_URL}/register/", json=request.data)
+            last_id = request.query_params.get('last_id', -1)
+            response = requests.get(f"{ZK_SERVICE_URL}/sync-accounts/?last_id={last_id}")
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
@@ -281,7 +266,6 @@ class RegisterView(APIView):
             username_req = data['username']
             email_req = data.get('email', '')
             wallet_req = data.get('wallet_address', '')
-            welcome_gift_payload = request.data.get('welcome_gift')
 
             if User.objects.filter(username=username_req).exists():
                 return Response({"error": "Username is already taken."}, status=400)
@@ -298,8 +282,7 @@ class RegisterView(APIView):
                 'password': data['password'],
                 'email': email_req,
                 'public_key': request.data.get('public_key', ''),
-                'wallet_address': wallet_req,
-                'welcome_gift': welcome_gift_payload 
+                'wallet_address': wallet_req 
             }
 
             signer = signing.TimestampSigner()
@@ -409,25 +392,10 @@ class VerifyEmailView(APIView):
             profile.save()
 
             try:
-                welcome_gift = user_data.get('welcome_gift')
-                if welcome_gift:
-                    res = requests.post(f"{ZK_SERVICE_URL}/register/", json={
-                        "s_id": welcome_gift["s_id"],
-                        "r_id": welcome_gift["r_id"],
-                        "user_id": user.id,
-                        "public_key": profile.public_key,
-                        "proof": welcome_gift["proof"],
-                        "publicSignals": welcome_gift["publicSignals"],
-                        "new_s_comm": welcome_gift["new_s_comm"],
-                        "new_r_comm": welcome_gift["new_r_comm"],
-                        "enc_sender": welcome_gift["enc_sender"],
-                        "enc_receiver": welcome_gift["enc_receiver"]
-                    })
-                else:
-                    res = requests.post(f"{ZK_SERVICE_URL}/register-empty/", json={
-                        "public_key": profile.public_key,
-                        "user_id": user.id
-                    })
+                res = requests.post(f"{ZK_SERVICE_URL}/register-empty/", json={
+                    "public_key": profile.public_key,
+                    "user_id": user.id
+                })
             except Exception as e:
                 print("ZK REGISTER EXCEPTION:", str(e))
 
@@ -539,15 +507,6 @@ class UpdateUserView(APIView):
 
         profile.save()
         return Response({"message": "User updated successfully.", "avatar_id": profile.avatar_id}, status=200)
-
-class BalanceView(APIView):
-    permission_classes = [AllowAny]
-    def get(self, request, user_id):
-        try:
-            response = requests.get(f"{ZK_SERVICE_URL}/internal/balance/{user_id}/")
-            return Response(response.json(), status=response.status_code)
-        except Exception as e:
-            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class CurrenciesView(APIView):
     permission_classes = [AllowAny]

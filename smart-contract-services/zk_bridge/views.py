@@ -153,14 +153,21 @@ def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiv
 def get_pool_status(request):
     try:
         token_id = int(request.GET.get('token_id', 0))
-        pool_acc = db.accounts.find_one({"account_id": token_id})
+        pool_acc = db.accounts.find_one({"user_id": 0, "token_id": token_id})
         
         if not pool_acc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
-        zero_comm = get_commitment(0, "0", "0", 0)
-        first_empty = db.accounts.find_one({"commitment": zero_comm})
         
-        leaves = [get_commitment(0, "0", "0", 0) for _ in range(256)]
+        zero_comm = get_commitment(0, "0", "0", 0)
+
+        first_empty = db.accounts.find_one({
+            "account_id": {"$gte": 32},
+            "commitment": zero_comm,
+            "encrypted_state": "" 
+        })
+        
+        leaves = [zero_comm] * 256
+        
         for acc in db.accounts.find({"account_id": {"$lt": 256}}):
             leaves[acc["account_id"]] = acc["commitment"]
 
@@ -172,72 +179,6 @@ def get_pool_status(request):
             "leaves": leaves,
             "first_empty_id": first_empty["account_id"] if first_empty else 32
         })
-    except Exception as e:
-        return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
-@csrf_exempt
-def zk_register_with_proof(request):
-    try:
-        body = json.loads(request.body)
-        zk_data = body.get("data", body)
-
-        signed_message = body.get("signed_message")
-        user_signature = body.get("signature")
-        claimed_address = body.get("wallet_address")
-
-        if not signed_message or not user_signature:
-             return JsonResponse({"status": "error", "message": "Missing signature!"}, status=400)
-
-        message_hash = encode_defunct(text=signed_message)
-        recovered_address = w3.eth.account.recover_message(message_hash, signature=user_signature)
-
-        if recovered_address.lower() != claimed_address.lower():
-            return JsonResponse({"status": "error", "message": "Invalid signature!"}, status=403)
-
-        try:
-            msg_timestamp = int(signed_message.split(':')[-1])
-            server_time = int(time.time() * 1000) - TIMEZONE_OFFSET_MS
-            diff = abs(server_time - msg_timestamp)
-
-            if diff > 180000:
-                return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
-        except:
-            return JsonResponse({"status": "error", "message": "Invalid format!"}, status=400)
-
-        try:
-            with r.lock("zk_global_tx_lock", timeout=30, blocking_timeout=15):
-                if r.exists(f"used_sig:{user_signature}"):
-                    return JsonResponse({"status": "error", "message": "Replay attack detected!"}, status=403)
-
-                s_id_raw = zk_data.get("s_id")
-                try:
-                    s_id_int = int(s_id_raw)
-                except (TypeError, ValueError):
-                    s_id_int = -1
-
-                root_doc = db.merkle_tree.find_one()
-                if root_doc.get("root") != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
-                    return JsonResponse({"status": "error", "message": "Root changed!"}, status=400)
-
-                tx_hash = submit_client_proof_to_blockchain(zk_data["proof"], zk_data["publicSignals"], zk_data["enc_sender"], zk_data["enc_receiver"])
-
-                db.accounts.update_one({"account_id": zk_data["s_id"]}, {"$set": {"commitment": str(zk_data["publicSignals"][S_COMM_IDX]), "encrypted_state": zk_data["enc_sender"]}})
-
-                target_r_id = int(zk_data["r_id"])
-                
-                db.accounts.update_one({"account_id": target_r_id}, {"$set": {
-                    "commitment": str(zk_data["publicSignals"][R_COMM_IDX]),
-                    "encrypted_state": zk_data["enc_receiver"]
-                }})
-
-                db.merkle_tree.update_one({}, {"$set": {"root": str(zk_data["publicSignals"][NEW_ROOT_IDX])}})
-
-                r.setex(f"used_sig:{user_signature}", 120, "1")
-                return JsonResponse({"status": "success", "tx_hash": tx_hash})
-
-        except redis.exceptions.LockError:
-            return JsonResponse({"status": "error", "message": "Network busy"}, status=503)
-
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
@@ -558,40 +499,27 @@ def sync_accounts(request):
 
 @csrf_exempt
 def zk_register_empty(request):
-    if request.method != "POST":
-        return JsonResponse({"error": "POST required"}, status=400)
     try:
         data = json.loads(request.body)
         pub_key = data["public_key"]
-        token_id = int(data.get("token_id", 0))
+        
+        first_empty = db.accounts.find_one({
+            "account_id": {"$gte": 31},
+            "encrypted_state": ""
+        })
+        
+        if not first_empty:
+            return JsonResponse({"status": "error", "message": "No slots left"}, status=400)
 
-        try:
-            with r.lock("zk_global_tx_lock", timeout=10, blocking_timeout=5):
-                zero_comm = get_commitment(0, "0", "0", 0) # empty leaf search
-                first_empty = db.accounts.find_one({
-                "account_id": {"$gte": 32},
-                "commitment": zero_comm
-                })
-                
-                if not first_empty:
-                    return JsonResponse({"status": "error", "message": "No empty slots available"}, status=400)
-
-                r_idx = first_empty["account_id"]
-                empty_state = json.dumps({"token_id": token_id, "balance": "0", "salt": "0", "nonce": 0}).encode('utf-8')
-                enc_state = ecies.encrypt(pub_key.replace('0x', ''), empty_state).hex()
-                
-                # update slot per token
-                db.accounts.update_one(
-                    {"account_id": r_idx},
-                    {"$set": {
-                        "encrypted_state": enc_state
-                    }}
-                )
-         
-                return JsonResponse({"status": "success", "account_id": r_idx})
-        except redis.exceptions.LockError:
-            return JsonResponse({"status": "error", "message": "Server busy, try again"}, status=503)
-
+        r_idx = first_empty["account_id"]
+        empty_state = json.dumps({"token_id": 0, "balance": "0", "salt": "0", "nonce": 0}).encode('utf-8')
+        enc_state = ecies.encrypt(pub_key.replace('0x', ''), empty_state).hex()
+        
+        db.accounts.update_one(
+            {"account_id": r_idx},
+            {"$set": {"encrypted_state": enc_state, "public_key": pub_key}}
+        )
+ 
+        return JsonResponse({"status": "success", "account_id": r_idx})
     except Exception as e:
-        traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)

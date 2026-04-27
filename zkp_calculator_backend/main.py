@@ -48,10 +48,14 @@ async def generate_proof(data: TradeData):
             if not os.path.exists(required_file):
                 raise FileNotFoundError(f"Missing file: {required_file}")
 
-        subprocess.run(
-            ["node", "generate_witness.js", "trade.wasm", input_file, wtns_file],
-            check=True, capture_output=True, text=True
-        )
+        try:
+            subprocess.run(
+                ["node", "generate_witness.js", "trade.wasm", input_file, wtns_file],
+                check=True, capture_output=True, text=True
+            )
+        except subprocess.CalledProcessError as cpe:
+            error_msg = cpe.stderr if cpe.stderr else cpe.stdout
+            raise HTTPException(status_code=500, detail=f"Circom Constraint Failed: {error_msg}")
 
         subprocess.run(
             ["snarkjs", "groth16", "prove", "trade_final.zkey", wtns_file, proof_file, pub_file],
@@ -71,5 +75,15 @@ async def generate_proof(data: TradeData):
             "new_r_comm": pub_signals[4]
         }
 
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    finally:
+        # --- CURĂȚENIA DE PRIMĂVARĂ A FIȘIERELOR ---
+        for temp_file in [input_file, wtns_file, proof_file, pub_file]:
+            if os.path.exists(temp_file):
+                try:
+                    os.remove(temp_file)
+                except:
+                    pass

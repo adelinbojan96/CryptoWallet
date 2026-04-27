@@ -2,7 +2,6 @@ import os
 import json
 import subprocess
 import atexit
-import base64
 from pymongo import MongoClient
 from web3 import Web3
 from dotenv import load_dotenv
@@ -28,8 +27,10 @@ r_client = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=
 priv_key_bytes = bytes.fromhex(private_key.replace('0x', ''))
 pool_public_key = "0x" + CCPrivateKey(priv_key_bytes).public_key.format(False).hex()
 
-def encrypt_state_asymmetric(balance, salt, nonce, user_public_key):
+# Aici ramane asa, bagam token_id DOAR in cutia criptata
+def encrypt_state_asymmetric(token_id, balance, salt, nonce, user_public_key):
     state = {
+        "token_id": int(token_id),
         "balance": str(balance),
         "salt": str(salt),
         "nonce": int(nonce)
@@ -56,6 +57,7 @@ def hash_nodes(l, r):
     hash_proc.stdin.flush()
     return hash_proc.stdout.readline().strip()
 
+# --- CURATARE BAZE DE DATE (Postgres, Redis, RabbitMQ, Mongo) ---
 try:
     conn = psycopg2.connect(os.environ.get("SUPABASE_DB_URL"))
     conn.autocommit = True
@@ -86,47 +88,40 @@ except:
 
 db.accounts.delete_many({})
 db.merkle_tree.delete_many({})
+# ----------------------------------------------------------------
 
-pool_balance = str(1000000000 * (10**18))
-user_roots = []
+pool_balance = str(1000000000 * (10**18)) # 1 Miliard cu 18 zecimale
+leaves = []
 
-for user_id in range(8):
-    user_leaves = []
-    for token_id in range(32):
-        acc_id = (user_id * 32) + token_id
-        if user_id == 0:
-            bal = pool_balance
-            u_id = 0
-            pub_key = pool_public_key
-            enc_state = encrypt_state_asymmetric(bal, "0", 0, pool_public_key)
-        else:
-            bal = "0"
-            u_id = -1
-            pub_key = "0x0000000000000000000000000000000000000000000000000000000000000000"
-            enc_state = ""
+print("Construim arborele Merkle cu 256 de sloturi...")
 
-        comm = get_commitment(token_id, bal, "0", 0)
-        acc = {
-            "account_id": acc_id,
-            "user_id": u_id,
-            "token_id": token_id,
-            "public_key": pub_key,
-            "commitment": comm,
-            "encrypted_state": enc_state
-        }
-        db.accounts.insert_one(acc)
-        user_leaves.append(comm)
+for acc_id in range(256):
+    if acc_id < 32:
+        # PRIMELE 32 SLOTURI: Lichiditate Masivă (Pool-uri)
+        t_id = acc_id
+        bal = pool_balance
+        pub_key = pool_public_key
+        # generam string-ul criptat cu token_id inauntru
+        enc_state = encrypt_state_asymmetric(t_id, bal, "0", 0, pool_public_key)
+        comm = get_commitment(t_id, bal, "0", 0)
+    else:
+        # RESTUL SLOTURILOR: Complet GOALE pentru useri
+        enc_state = ""
+        comm = get_commitment(0, "0", "0", 0)
 
-    current_level = user_leaves.copy()
-    for _ in range(5):
-        next_level = []
-        for i in range(0, len(current_level), 2):
-            next_level.append(hash_nodes(current_level[i], current_level[i+1]))
-        current_level = next_level
-    user_roots.append(current_level[0])
+    # AICI ESTE MAGIA: Inserăm în DB STRICTUL NECESAR (Fara user_id, public_key, token_id)
+    acc = {
+        "account_id": acc_id,
+        "commitment": comm,
+        "encrypted_state": enc_state
+    }
+    
+    db.accounts.insert_one(acc)
+    leaves.append(comm)
 
-current_level = user_roots.copy()
-for _ in range(3):
+# Hash-uim nivel cu nivel pana la Radacina (8 niveluri pt 256 frunze)
+current_level = leaves.copy()
+for _ in range(8):
     next_level = []
     for i in range(0, len(current_level), 2):
         next_level.append(hash_nodes(current_level[i], current_level[i+1]))
@@ -134,6 +129,9 @@ for _ in range(3):
 
 global_root = current_level[0]
 db.merkle_tree.insert_one({"root": global_root})
+
+print(f"Rădăcina Merkle generată: {global_root}")
+print("Inițializăm contractul pe blockchain...")
 
 try:
     nonce = w3.eth.get_transaction_count(my_address)
@@ -147,7 +145,8 @@ try:
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
     tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
     w3.eth.wait_for_transaction_receipt(tx_hash)
+    print("Contract inițializat cu succes pe blockchain!")
 except Exception as e:
-    print(e)
+    print("Eroare blockchain:", e)
 
 hash_proc.terminate()

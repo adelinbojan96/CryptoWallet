@@ -6,14 +6,11 @@ from .views import (
     CheckVerificationStatusView,
     GoogleAuthView,
     ZkTradeProxyView,
-    ZkRegisterProxyView,
-    BalanceView,
     UserMetadataView,
     UpdateUserView,
     CurrenciesView,
     ZkInitiateProxyView,
     ZkAcceptProxyView,
-    UserInfoProxyView,
     MerkleLeavesProxyView,
     ZkGetProofsProxyView,
     PoolStatusProxyView,
@@ -21,6 +18,7 @@ from .views import (
     RequestContactView,
     AcceptContactView,
     AIChatProxyView,
+    SyncAccountsProxyView,
 )
 
 urlpatterns = [
@@ -34,16 +32,14 @@ urlpatterns = [
     path('trade/initiate/', ZkInitiateProxyView.as_view(), name='initiate_proxy'),
     path('trade/accept/', ZkAcceptProxyView.as_view(), name='accept_proxy'),
     path('trade/', ZkTradeProxyView.as_view(), name='trade_proxy'),
-    path('zk-register/', ZkRegisterProxyView.as_view(), name='zk_register_proxy'),
     # account checking
-    path('wallet/balance/<int:user_id>/', BalanceView.as_view()),
     path('metadata/', UserMetadataView.as_view(), name='user_metadata'),
     path('update-user/', UpdateUserView.as_view(), name='update_user'),
     path('currencies/<int:user_id>/', CurrenciesView.as_view(), name='currencies'),
-    path('user-info/', UserInfoProxyView.as_view(), name='user_info'),
     path('trade/get-proofs/', ZkGetProofsProxyView.as_view(), name='get_proofs_proxy'),
     path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves'),
     path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
+    path('sync-accounts/', SyncAccountsProxyView.as_view(), name='sync_accounts_proxy'),
     # contacts
     path('contacts/', ContactListView.as_view(), name='contact_list'),
     path('contacts/request/', RequestContactView.as_view(), name='request_contact'),

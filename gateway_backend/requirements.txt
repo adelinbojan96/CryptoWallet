@@ -17,3 +17,5 @@ pika
 channels
 daphne
 websockets
+web3==6.0.0
+eth-account==0.8.0

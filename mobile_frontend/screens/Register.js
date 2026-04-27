@@ -43,6 +43,28 @@ export default function Register({ navigation }) {
         setShowLegalModal(true);
     };
 
+    const handleDevAutologin = async () => {
+        const u = "adelinbojan";
+        const p = "Bojanadelin11!";
+        const e = "adelinbojan96@gmail.com";
+        
+        setUsername(u); setPassword(p); setConfirmPassword(p); setEmail(e);
+        
+        setLoadingMessage("Generating Hardcoded Identity...");
+        setLoadingDescription("Please do not close the app.");
+        setIsLoading(true);
+
+        try {
+            const walletData = await WalletService.getOrCreateWallet();
+            setGeneratedWallet(walletData);
+            setIsLoading(false);
+            setShowPrivateKeyModal(true); // Sari direct la modalul final
+        } catch (error) {
+            setIsLoading(false);
+            Alert.alert("Error", "Could not generate wallet.");
+        }
+    };
+
     const handleLegalConfirm = async () => {
         setShowLegalModal(false);
         setLoadingMessage("Generating cryptographic identity...");
@@ -151,41 +173,38 @@ export default function Register({ navigation }) {
     };
 
     const proceedWithRegistration = async () => {
-        setShowPrivateKeyModal(false);
-        setIsLoading(true);
-        setLoadingMessage("Securing Wallet on ZK-Rollup...");
+    setShowPrivateKeyModal(false);
+    setIsLoading(true);
+    setLoadingMessage("Creating Secure Wallet...");
 
-        try {
-            const welcomeGiftPayload = await generateWelcomeGiftProof();
+    try {
+        const payload = {
+            username: username,
+            password: password,
+            email: email,
+            public_key: generatedWallet.publicKey,
+            wallet_address: generatedWallet.address
+        };
 
-            const payload = {
-                username: username,
-                password: password,
-                email: email,
-                public_key: generatedWallet.publicKey,
-                wallet_address: generatedWallet.address,
-                welcome_gift: welcomeGiftPayload
-            };
+        const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/register/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+        });
 
-            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/register/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-            });
+        const data = await response.json();
 
-            const data = await response.json();
-
-            if (response.ok) {
-                startPollingForVerification(username);
-            } else {
-                setIsLoading(false);
-                Alert.alert("Registration Failed", JSON.stringify(data));
-            }
-        } catch (error) {
+        if (response.ok) {
+            startPollingForVerification(username);
+        } else {
             setIsLoading(false);
-            Alert.alert("Gift Generation Error", error.message);
+            Alert.alert("Registration Failed", JSON.stringify(data));
         }
-    };
+    } catch (error) {
+        setIsLoading(false);
+        Alert.alert("Registration Error", error.message);
+    }
+};
 
     const startPollingForVerification = (username) => {
         setLoadingMessage("Waiting for Email Verification...");
@@ -264,9 +283,9 @@ export default function Register({ navigation }) {
                 </View>
 
                 <View style={styles.googleRegisterView}>
-                    <TouchableOpacity style={styles.googleButton} disabled={isLoading}>
+                    <TouchableOpacity style={styles.googleButton} onPress={handleDevAutologin} disabled={isLoading}>
                         <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
-                        <Text style={styles.googleButtonText}>REGISTER WITH GOOGLE</Text>
+                        <Text style={styles.googleButtonText}>DEV AUTOLOGIN</Text>
                     </TouchableOpacity>
                 </View>
 

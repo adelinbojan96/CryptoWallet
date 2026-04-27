@@ -46,6 +46,7 @@ template MerkleTreeUpdater(levels) {
         hashers[i] = HashLeftRight();
         hashers[i].left <== selectors[i].out[0];
         hashers[i].right <== selectors[i].out[1];
+
         current[i + 1] <== hashers[i].hash;
     }
     root <== current[levels];
@@ -97,6 +98,17 @@ template Trade(levels) {
     signal output receiverId;
     signal output newSenderCommitment;
     signal output newReceiverCommitment;
+
+    // AM ADĂUGAT NULLIFIER-UL AICI
+    signal output nullifier;
+
+    // --- CALCULARE NULLIFIER ---
+    // Îl generăm dintr-un hash între salt și nonce (va fi unic la fiecare transfer)
+    component nullifierHasher = Poseidon(2);
+    nullifierHasher.inputs[0] <== senderSalt;
+    nullifierHasher.inputs[1] <== senderNonce;
+    nullifier <== nullifierHasher.out;
+    // ---------------------------
 
     signal senderIdSum[levels + 1];
     senderIdSum[0] <== 0;
