@@ -377,50 +377,6 @@ def execute_zk_trade(request):
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
 @csrf_exempt
-def public_tokens_view(request):
-    if request.method != "GET":
-        return JsonResponse({"error": "GET required"}, status=400)
-    try:
-        db_url = os.environ.get("SUPABASE_DB_URL")
-        conn = psycopg2.connect(db_url)
-        cursor = conn.cursor()
-        cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE;")
-        
-        tokens_info = []
-        ui_colors = ["#22C55E", "#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5"]
-
-        for row in cursor.fetchall():
-            t_id, slug, ticker, name = row
-            
-            # price from redis
-            redis_data = r.get(f"price:{slug}")
-            current_price = 1.0 if t_id == 0 else 0.0 
-            image_url = ""
-
-            if redis_data and t_id != 0:
-                try:
-                    parsed_data = json.loads(redis_data)
-                    current_price = float(parsed_data.get("current_price", 0))
-                    image_url = parsed_data.get("image", "")
-                except:
-                    pass
-
-            tokens_info.append({
-                "token_id": t_id,
-                "name": name,
-                "ticker": ticker.upper(),
-                "color": ui_colors[t_id % len(ui_colors)],
-                "current_price": current_price,
-                "image": image_url
-            })
-            
-        conn.close()
-        return JsonResponse({"status": "success", "tokens": tokens_info})
-    except Exception as e:
-        traceback.print_exc()
-        return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
-@csrf_exempt
 def get_merkle_leaves(request):
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=400)

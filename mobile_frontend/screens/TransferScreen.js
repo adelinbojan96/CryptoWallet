@@ -213,19 +213,48 @@ export default function TransferScreen({ route }) {
     if (!selectedAsset || availableAssets.length === 0) {
         return (
             <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-                <View style={[styles.container, { justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20 }]}>
-                    <BackgroundOrbs pointerEvents="none" />
-                    <View style={styles.emptyContainer}>
-                        <Coins color="#8A95A7" size={40} style={{ marginBottom: 14 }} />
-                        <Text style={styles.emptyTitle}>Empty Wallet</Text>
-                        <Text style={styles.emptySub}>You don't have any assets with a balance greater than zero to transfer.</Text>
-                    </View>
-                </View>
+                <BackgroundOrbs pointerEvents="none" />
+                
+                <ScrollView 
+                    contentContainerStyle={{ 
+                        flexGrow: 1, 
+                        justifyContent: 'center', 
+                        alignItems: 'center', 
+                        paddingHorizontal: 40 
+                    }}
+                    showsVerticalScrollIndicator={false}
+                    onScroll={handleScroll} 
+                    scrollEventThrottle={16}
+                >
+                    <Coins color="#C8E62E" size={60} style={{ marginBottom: 24, opacity: 0.8 }} />
+                    
+                    <Text style={{ 
+                        color: 'white', 
+                        fontSize: 22, 
+                        fontWeight: 'bold', 
+                        marginBottom: 12,
+                        textAlign: 'center',
+                        fontFamily: 'monospace',
+                        letterSpacing: 1.9
+                    }}>
+                        Empty Wallet
+                    </Text>
+                    
+                    <Text style={{ 
+                        color: '#8A95A7', 
+                        fontSize: 14, 
+                        textAlign: 'center', 
+                        lineHeight: 22,
+                        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace'
+                    }}>
+                        You don't have any assets with a balance greater than zero to transfer.
+                    </Text>
+                </ScrollView>
+
                 <BottomNav />
             </SafeAreaView>
         );
     }
-
     return (
         <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
             

@@ -323,33 +323,34 @@ export default function ProfileScreen() {
                             {!showPublicKey && <ChevronRight size={16} color="rgba(148, 163, 184, 0.4)" />}
                         </View>
                     </TouchableOpacity>
-
-                    <View style={[styles.securityItem, { flexDirection: 'column', alignItems: 'stretch' }]}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <View style={styles.securityRow}>
-                                <Octicons name="key" color="#94A3B8" size={20} />
-                                <View style={styles.securityTextContainer}>
-                                    <Text style={styles.securityItemTitle}>PRIVATE KEY</Text>
-                                    <Text style={styles.securityItemSub}>
-                                        {showPrivateKey ? `Hiding in ${keyTimer}s` : 'Vault Secured'}
-                                    </Text>
+                    
+                    <TouchableOpacity onPress={handleRevealPrivateKey} style={{ padding: 4 }}>
+                        <View style={[styles.securityItem, { flexDirection: 'column', alignItems: 'stretch' }]}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <View style={styles.securityRow}>
+                                    <Octicons name="key" color="#94A3B8" size={20} />
+                                    <View style={styles.securityTextContainer}>
+                                        <Text style={styles.securityItemTitle}>PRIVATE KEY</Text>
+                                        <Text style={styles.securityItemSub}>
+                                            {showPrivateKey ? `Hiding in ${keyTimer}s` : 'Vault Secured'}
+                                        </Text>
+                                    </View>
                                 </View>
+                                
+                                    {showPrivateKey ? <Eye color="#C8E62E" size={20} /> : <EyeOff color="#94A3B8" size={20} />}
+                                
                             </View>
-                            <TouchableOpacity onPress={handleRevealPrivateKey} style={{ padding: 4 }}>
-                                {showPrivateKey ? <Eye color="#C8E62E" size={20} /> : <EyeOff color="#94A3B8" size={20} />}
-                            </TouchableOpacity>
+                            {showPrivateKey ? (
+                                <View style={styles.revealedKeyContainer}>
+                                    <Text style={styles.revealedKeyText}>{privateKey}</Text>
+                                </View>
+                            ) : (
+                                <Text style={[styles.dots, { alignSelf: 'flex-end', marginTop: -20 }]}>•••••••••     </Text>
+                            )}
                         </View>
-
-                        {showPrivateKey ? (
-                            <View style={styles.revealedKeyContainer}>
-                                <Text style={styles.revealedKeyText}>{privateKey}</Text>
-                            </View>
-                        ) : (
-                            <Text style={[styles.dots, { alignSelf: 'flex-end', marginTop: -20 }]}>•••••••••     </Text>
-                        )}
-                    </View>
+                    </TouchableOpacity>
                 </View>
-
+                {/* 
                 <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('WalletSettings')} activeOpacity={0.7}>
                     <View style={styles.actionInner}>
                         <Wallet color="#C8E62E" size={20} />
@@ -357,7 +358,7 @@ export default function ProfileScreen() {
                     </View>
                     <ChevronRight size={18} color="#8A95A7" />
                 </TouchableOpacity>
-
+                */}
                 <TouchableOpacity style={styles.actionButton} onPress={handleSendEmail} activeOpacity={0.7}>
                     <View style={styles.actionInner}>
                         <Mail color="#C8E62E" size={20} />

@@ -181,6 +181,7 @@ class ZkTradeProxyView(APIView):
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
+# finding accounts 
 class SyncAccountsProxyView(APIView):
     permission_classes = [AllowAny]
 

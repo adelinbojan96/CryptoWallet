@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { WalletService } from '../../components/WalletService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export const useAccountScanner = () => {
     const [balances, setBalances] = useState({});
@@ -16,11 +17,33 @@ export const useAccountScanner = () => {
             for (let update of updates) {
                 if (!update.encrypted_state || update.account_id < 32) continue;
 
+                const hashKey = `slot_hash_${update.account_id}`;
+                const dataKey = `slot_data_${update.account_id}`;
+
                 try {
+                    const savedHash = await AsyncStorage.getItem(hashKey);
+                    
+                    if (savedHash === update.encrypted_state) {
+                        const cachedData = await AsyncStorage.getItem(dataKey);
+                        if (cachedData) {
+                            const state = JSON.parse(cachedData);
+                            foundBalances[state.token_id] = {
+                                account_id: update.account_id,
+                                balance: state.balance,
+                                nonce: state.nonce,
+                                salt: state.salt
+                            };
+                            continue; 
+                        }
+                    }
+
                     const decrypted = await WalletService.decryptL1Data(update.encrypted_state);
                     const state = JSON.parse(decrypted);
                     
                     console.log("SUCCESS! Found my slot (#" + update.account_id + "). Data:", state);
+
+                    await AsyncStorage.setItem(hashKey, update.encrypted_state);
+                    await AsyncStorage.setItem(dataKey, decrypted);
 
                     const tid = state.token_id;
                     foundBalances[tid] = {

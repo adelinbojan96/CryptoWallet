@@ -1,98 +1,116 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { DeviceEventEmitter } from 'react-native';
 import { ethers } from 'ethers';
-import { WalletCache } from '../../components/WalletCache';
 import { WalletService } from '../../components/WalletService';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export function useWalletBalances(user) {
     const [assets, setAssets] = useState([]);
     const [usdAsset, setUsdAsset] = useState(null);
     const [isLoading, setIsLoading] = useState(true);
+    const isFetching = useRef(false);
+
+    const loadOfflineCache = async () => {
+        const id = user?.username || user?.id;
+        if (!id) return;
+        try {
+            const cached = await AsyncStorage.getItem(`zk_offline_balances_${id}`);
+            if (cached) {
+                const parsed = JSON.parse(cached);
+                if (parsed.assets) setAssets(parsed.assets);
+                if (parsed.usdAsset) setUsdAsset(parsed.usdAsset);
+                setIsLoading(false);
+            }
+        } catch (e) { console.error("Cache load error:", e); }
+    };
 
     const fetchBalances = useCallback(async (isSilent = false) => {
-        if (!user?.id) {
+        const id = user?.username || user?.id;
+        if (!id || isFetching.current) {
             if (!isSilent) setIsLoading(false);
             return;
         }
+
+        isFetching.current = true;
         try {
-            if (!isSilent) setIsLoading(true);
+            if (!isSilent && assets.length === 0) setIsLoading(true);
+            
             const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-            const fetchedAssets = [];
-            let currentUsd = null;
-            const fetchHeaders = { 'Cache-Control': 'no-cache', 'Pragma': 'no-cache' };
+            let foundUsd = null;
+            const foundCrypto = [];
 
-            // usd
-            const usdResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/wallet/balance/${user.id}/`, { headers: fetchHeaders });
-            if (usdResp.ok) {
-                const usdData = await usdResp.json();
-                if (usdData.encrypted_usd_state) {
-                    const decryptedUsdStr = await WalletCache.getOrDecrypt(`usd_balance_${user.id}`, usdData.encrypted_usd_state, WalletService.decryptL1Data);
-                    const decryptedUsd = typeof decryptedUsdStr === 'string' ? JSON.parse(decryptedUsdStr) : decryptedUsdStr;
-                    const rawBal = decryptedUsd.balance || "0";
-
-                    currentUsd = {
-                        symbol: "USD",
-                        name: "US Dollar",
-                        balance: parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(2)),
-                        raw_balance: rawBal,
-                        salt: decryptedUsd.salt || "0",
-                        nonce: decryptedUsd.nonce || 0,
-                        cost_basis: decryptedUsd.cost_basis || "0",
-                        usdRate: 1,
-                        color: "#22C55E",
-                        token_id: 0,
-                        image: null
-                    };
-                    fetchedAssets.push(currentUsd);
+            // 1. Fetch token metadata from Gateway (Fixing the 404)
+            let tokensMeta = [];
+            try {
+                const metaResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/public-tokens/`);
+                if (metaResp.ok) {
+                    const metaData = await metaResp.json();
+                    tokensMeta = metaData.tokens || [];
                 }
-            }
+            } catch(e) {}
 
-            // crpyto coins
-            const currenciesResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/currencies/${user.id}/`, { headers: fetchHeaders });
-            if (currenciesResp.ok) {
-                const currenciesData = await currenciesResp.json();
-                if (currenciesData.assets) {
-                    for (const asset of currenciesData.assets) {
-                        if (asset.encrypted_state) {
-                            const decryptedCryptoStr = await WalletCache.getOrDecrypt(`token_${asset.token_id}_${user.id}`, asset.encrypted_state, WalletService.decryptL1Data);
-                            const decryptedCrypto = typeof decryptedCryptoStr === 'string' ? JSON.parse(decryptedCryptoStr) : decryptedCryptoStr;
-                            const rawBal = decryptedCrypto.balance || "0";
-                            const parsedCBal = parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(6));
+            // 2. Fetch ZK Sync State
+            const syncResponse = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/sync-accounts/`);
+            const { updates } = await syncResponse.json();
 
-                            fetchedAssets.push({
-                                symbol: asset.ticker,
-                                name: asset.name,
-                                balance: parsedCBal,
-                                raw_balance: rawBal,
-                                salt: decryptedCrypto.salt || "0",
-                                nonce: decryptedCrypto.nonce || 0,
-                                cost_basis: decryptedCrypto.cost_basis || "0",
-                                usdRate: asset.current_price || 0,
-                                color: asset.color,
-                                token_id: asset.token_id,
-                                image: asset.image
+            for (let update of updates) {
+                if (!update.encrypted_state || update.account_id < 32) continue;
+
+                const hKey = `slot_hash_${update.account_id}`;
+                const dKey = `slot_data_${update.account_id}`;
+
+                try {
+                    const savedHash = await AsyncStorage.getItem(hKey);
+                    let decryptedStr = (savedHash === update.encrypted_state) 
+                        ? await AsyncStorage.getItem(dKey)
+                        : await WalletService.decryptL1Data(update.encrypted_state);
+
+                    if (decryptedStr) {
+                        if (savedHash !== update.encrypted_state) {
+                            await AsyncStorage.setItem(hKey, update.encrypted_state);
+                            await AsyncStorage.setItem(dKey, decryptedStr);
+                        }
+
+                        const state = JSON.parse(decryptedStr);
+                        const rawBal = state.balance || "0";
+                        const tid = state.token_id;
+
+                        if (tid === 0) {
+                            foundUsd = {
+                                symbol: "USD", name: "US Dollar",
+                                balance: parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(2)),
+                                raw_balance: rawBal, salt: state.salt || "0", nonce: state.nonce || 0,
+                                usdRate: 1, color: "#22C55E", token_id: 0, account_id: update.account_id
+                            };
+                        } else {
+                            const meta = tokensMeta.find(t => t.token_id === tid) || {};
+                            foundCrypto.push({
+                                symbol: meta.ticker || `TKN${tid}`, name: meta.name || `Token ${tid}`,
+                                balance: parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(6)),
+                                raw_balance: rawBal, salt: state.salt || "0", nonce: state.nonce || 0,
+                                usdRate: meta.current_price || 0, color: meta.color || "#627EEA",
+                                token_id: tid, image: meta.image || null, account_id: update.account_id
                             });
                         }
                     }
-                }
+                } catch (e) {} 
             }
-            setUsdAsset(currentUsd);
-            setAssets(fetchedAssets);
-        } catch (error) {
-            console.error("Error fetching balances", error);
+
+            const finalUsd = foundUsd || { symbol: "USD", balance: 0, raw_balance: "0", usdRate: 1, color: "#22C55E", token_id: 0 };
+            setUsdAsset(finalUsd);
+            setAssets(foundCrypto);
+
+            await AsyncStorage.setItem(`zk_offline_balances_${id}`, JSON.stringify({ usdAsset: finalUsd, assets: foundCrypto }));
         } finally {
-            if (!isSilent) setIsLoading(false);
+            isFetching.current = false;
+            setIsLoading(false);
         }
     }, [user]);
 
-    useEffect(() => {
-        fetchBalances();
-    }, [fetchBalances]);
+    useEffect(() => { loadOfflineCache().then(() => fetchBalances(true)); }, [fetchBalances]);
 
     useEffect(() => {
-        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => {
-            fetchBalances(true);
-        });
+        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => fetchBalances(true));
         return () => sub.remove();
     }, [fetchBalances]);
 
