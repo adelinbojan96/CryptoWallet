@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+pymongo
+web3
+python-dotenv
+requests
+eciespy
+coincurve
+pydantic

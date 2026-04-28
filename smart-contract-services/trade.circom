@@ -98,17 +98,12 @@ template Trade(levels) {
     signal output receiverId;
     signal output newSenderCommitment;
     signal output newReceiverCommitment;
-
-    // AM ADĂUGAT NULLIFIER-UL AICI
     signal output nullifier;
 
-    // --- CALCULARE NULLIFIER ---
-    // Îl generăm dintr-un hash între salt și nonce (va fi unic la fiecare transfer)
     component nullifierHasher = Poseidon(2);
     nullifierHasher.inputs[0] <== senderSalt;
     nullifierHasher.inputs[1] <== senderNonce;
     nullifier <== nullifierHasher.out;
-    // ---------------------------
 
     signal senderIdSum[levels + 1];
     senderIdSum[0] <== 0;
@@ -123,7 +118,6 @@ template Trade(levels) {
         receiverIdSum[i + 1] <== receiverIdSum[i] + receiverPathIndices[i] * (2 ** i);
     }
     receiverId <== receiverIdSum[levels];
-
     component senderOldPed = PedersenCommitment();
     senderOldPed.balance <== senderBalance;
     senderOldPed.salt <== senderSalt;
@@ -183,7 +177,6 @@ template Trade(levels) {
         receiverOldTree.pathIndices[i] <== receiverPathIndices[i];
     }
     midRoot === receiverOldTree.root;
-
     component receiverNewPed = PedersenCommitment();
     receiverNewPed.balance <== receiverBalance + amount;
     receiverNewPed.salt <== receiverSalt;
@@ -205,4 +198,4 @@ template Trade(levels) {
     newRoot <== receiverNewTree.root;
 }
 
-component main {public [oldRoot, tokenId]} = Trade(8);
+component main {public [tokenId, oldRoot]} = Trade(8);

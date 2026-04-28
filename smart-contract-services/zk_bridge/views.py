@@ -29,11 +29,12 @@ client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
 
 # signals from zkp
-OLD_ROOT_IDX = 7
 NEW_ROOT_IDX = 0
 S_COMM_IDX = 3
 R_COMM_IDX = 4
 NULLIFIER_IDX = 5
+TOKEN_ID_IDX = 6  # Ăsta e 6 de fapt!
+OLD_ROOT_IDX = 7  # Rădăcina se întoarce la locul ei!
 TIMEZONE_OFFSET_MS = 10800000
 
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
@@ -154,19 +155,25 @@ def get_pool_status(request):
     try:
         token_id = int(request.GET.get('token_id', 0))
         pool_acc = db.accounts.find_one({"account_id": token_id})
-        
+
         if not pool_acc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
-        
-        zero_comm = get_commitment(0, "0", "0", 0)
 
-        first_empty = db.accounts.find_one({
+        empty_slots = db.accounts.find({
             "account_id": {"$gte": 32},
-            "encrypted_state": "" 
+            "encrypted_state": ""
         })
-        
-        leaves = [zero_comm] * 256
-        
+
+        first_empty_id = None
+        for slot in empty_slots:
+            if slot["account_id"] % 32 == token_id:
+                first_empty_id = slot["account_id"]
+                break
+
+        if first_empty_id is None:
+             return JsonResponse({"status": "error", "message": "Nu mai sunt sloturi libere pentru această monedă!"}, status=400)
+
+        leaves = [""] * 256
         for acc in db.accounts.find({"account_id": {"$lt": 256}}):
             leaves[acc["account_id"]] = acc["commitment"]
 
@@ -176,7 +183,8 @@ def get_pool_status(request):
             "token_id": token_id,
             "encrypted_state": pool_acc["encrypted_state"],
             "leaves": leaves,
-            "first_empty_id": first_empty["account_id"] if first_empty else 32
+            "first_empty_id": first_empty_id,
+            "first_empty_salt": "0"
         })
     except Exception as e:
         traceback.print_exc()
@@ -320,7 +328,6 @@ def accept_transfer(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
 @csrf_exempt
 def execute_zk_trade(request):
     if request.method != "POST":
@@ -331,6 +338,8 @@ def execute_zk_trade(request):
         s_id = int(zk_data["s_id"])
         r_id = int(zk_data["r_id"])
 
+        print(f"\n[GATEWAY-DEBUG] 🟢 INITIATING TRADE: Sender {s_id} -> Receiver {r_id}", flush=True)
+
         signed_message = body.get("signed_message")
         user_signature = body.get("signature")
         claimed_address = body.get("wallet_address")
@@ -339,12 +348,14 @@ def execute_zk_trade(request):
         recovered_address = w3.eth.account.recover_message(message_hash, signature=user_signature)
 
         if recovered_address.lower() != claimed_address.lower():
+            print(f"[GATEWAY-DEBUG] ❌ Invalid signature!", flush=True)
             return JsonResponse({"status": "error", "message": "Invalid signature!"}, status=403)
 
         try:
             with r.lock("zk_global_tx_lock", timeout=30, blocking_timeout=15):
 
                 if r.exists(f"used_sig:{user_signature}"):
+                    print(f"[GATEWAY-DEBUG] ❌ Signature already used!", flush=True)
                     return JsonResponse({"status": "error", "message": "Transaction already processed!"}, status=403)
 
                 msg_timestamp = int(signed_message.split(':')[-1])
@@ -352,29 +363,54 @@ def execute_zk_trade(request):
                 diff = abs(server_time - msg_timestamp)
 
                 if diff > 180000:
+                    print(f"[GATEWAY-DEBUG] ❌ Signature expired!", flush=True)
                     return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
 
+                # --- VERIFICARE RĂDĂCINĂ (SINCRO) ---
                 root_doc = db.merkle_tree.find_one()
-                if root_doc.get("root") != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
+                db_root = str(root_doc.get("root"))
+                proof_old_root = str(zk_data["publicSignals"][OLD_ROOT_IDX])
+                
+                print(f"[GATEWAY-DEBUG] 🔍 Checking Roots:", flush=True)
+                print(f"[GATEWAY-DEBUG]    DB Root:    {db_root}", flush=True)
+                print(f"[GATEWAY-DEBUG]    Proof Root: {proof_old_root}", flush=True)
+                print(f"[GATEWAY-DEBUG]    Nullifier:  {zk_data['publicSignals'][NULLIFIER_IDX]}", flush=True)
+
+                if db_root != proof_old_root:
+                    print(f"[GATEWAY-DEBUG] ❌ ROOT MISMATCH (Mongo vs Proof)! Aborting before blockchain.", flush=True)
                     return JsonResponse({"status": "error", "message": "Root has changed. Regenerate proof!"}, status=400)
 
+                print(f"[GATEWAY-DEBUG] 🚀 Sending to Blockchain...", flush=True)
+                
+                # Aici poate crăpa cu "Revert" de la contract!
                 tx_hash = submit_client_proof_to_blockchain(zk_data["proof"], zk_data["publicSignals"], zk_data["enc_sender"], zk_data["enc_receiver"])
+                
+                print(f"[GATEWAY-DEBUG] ✅ Blockchain Success! TX: {tx_hash}", flush=True)
 
+                print(f"[GATEWAY-DEBUG] 💾 Updating MongoDB...", flush=True)
                 db.accounts.update_one({"account_id": s_id}, {"$set": {"commitment": str(zk_data["publicSignals"][S_COMM_IDX]), "encrypted_state": zk_data["enc_sender"]}})
                 db.accounts.update_one({"account_id": r_id}, {"$set": {"commitment": str(zk_data["publicSignals"][R_COMM_IDX]), "encrypted_state": zk_data["enc_receiver"]}})
                 db.merkle_tree.update_one({}, {"$set": {"root": str(zk_data["publicSignals"][NEW_ROOT_IDX])}})
+                print(f"[GATEWAY-DEBUG] ✅ MongoDB Updated! New Root: {zk_data['publicSignals'][NEW_ROOT_IDX]}", flush=True)
 
                 r.setex(f"used_sig:{user_signature}", 120, "1")
 
                 return JsonResponse({"status": "success", "tx_hash": tx_hash, "new_root": str(zk_data["publicSignals"][NEW_ROOT_IDX])})
 
         except redis.exceptions.LockError:
+            print(f"[GATEWAY-DEBUG] ❌ Redis Lock Error (Busy)", flush=True)
             return JsonResponse({"status": "error", "message": "Network is busy. Please try again."}, status=503)
+            
+        except Exception as b_err:
+            # Prindem eroarea de la Blockchain AICI
+            print(f"[GATEWAY-DEBUG] ❌ BLOCKCHAIN/EXECUTION ERROR: {str(b_err)}", flush=True)
+            raise b_err
 
     except Exception as e:
+        print(f"[GATEWAY-DEBUG] 💥 CRITICAL ERROR: {str(e)}", flush=True)
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
+        
 @csrf_exempt
 def get_merkle_leaves(request):
     if request.method != "GET":
@@ -455,26 +491,17 @@ def sync_accounts(request):
 @csrf_exempt
 def zk_register_empty(request):
     try:
-        data = json.loads(request.body)
-        pub_key = data["public_key"]
-        
         first_empty = db.accounts.find_one({
-            "account_id": {"$gte": 31},
-            "encrypted_state": ""
+            "account_id": {"$gte": 32},
+            "encrypted_state": "" 
         })
         
         if not first_empty:
-            return JsonResponse({"status": "error", "message": "No slots left"}, status=400)
+            return JsonResponse({"status": "error", "message": "No slots left in the tree"}, status=400)
 
-        r_idx = first_empty["account_id"]
-        empty_state = json.dumps({"token_id": 0, "balance": "0", "salt": "0", "nonce": 0}).encode('utf-8')
-        enc_state = ecies.encrypt(pub_key.replace('0x', ''), empty_state).hex()
-        
-        db.accounts.update_one(
-            {"account_id": r_idx},
-            {"$set": {"encrypted_state": enc_state, "public_key": pub_key}}
-        )
- 
-        return JsonResponse({"status": "success", "account_id": r_idx})
+        return JsonResponse({
+            "status": "success", 
+            "account_id": first_empty["account_id"]
+        })
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)

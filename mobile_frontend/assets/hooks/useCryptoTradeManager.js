@@ -5,9 +5,39 @@ import * as SecureStore from 'expo-secure-store';
 import { ethers } from 'ethers';
 import { WalletService } from '../../components/WalletService';
 
+// Helper pentru pauză
+const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
 export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmount, bottomAmount, isUsdToCoin, refreshBalances) => {
     const [isTrading, setIsTrading] = useState(false);
     const [tradeStatusText, setTradeStatusText] = useState('');
+
+    // 🚨 FUNCȚIA DE POLLING (Așteptăm maxim 10s să se schimbe starea în DB)
+    const waitForPoolSync = async (tokenId, oldEncryptedState) => {
+        const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+        const startTime = Date.now();
+        const timeout = 10000; // 10 secunde maxim
+
+        while (Date.now() - startTime < timeout) {
+            try {
+                const resp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tokenId}`);
+                if (resp.ok) {
+                    const data = await resp.json();
+                    // Dacă starea criptată din DB este diferită de cea veche, s-a actualizat!
+                    if (data.encrypted_state !== oldEncryptedState) {
+                        console.log(`[SYNC] Pool-ul ${tokenId} a fost actualizat cu succes în DB!`);
+                        return true;
+                    }
+                }
+            } catch (e) {
+                console.warn("[SYNC] Eroare la verificare, reîncercăm...", e);
+            }
+            
+            await sleep(1000); // Așteptăm 1 secundă înainte de următoarea interogare
+        }
+        
+        throw new Error("Sincronizarea cu baza de date a durat prea mult (>10s). Încearcă din nou.");
+    };
 
     const executeSingleZkpTransfer = async (tokenData, senderConfig, receiverConfig, amountWei) => {
         const jwtToken = await SecureStore.getItemAsync('jwt_token');
@@ -66,12 +96,19 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         });
         const encSender = await WalletService.encryptDataForAddress(senderPayload, senderConfig.publicKey);
 
+        let newReceiverSalt = receiverConfig.salt.toString();
+        if (receiverConfig.salt.toString() === "0" && receiverConfig.nonce.toString() === "0") {
+            const randomBytes = ethers.utils.randomBytes(16);
+            newReceiverSalt = ethers.BigNumber.from(randomBytes).toString();
+        }
+
         const receiverPayload = JSON.stringify({ 
             token_id: tokenData.id, 
             balance: newReceiverBalance, 
-            salt: receiverConfig.salt, 
+            salt: newReceiverSalt, 
             nonce: receiverConfig.nonce + 1 
         });
+
         const encReceiver = await WalletService.encryptDataForAddress(receiverPayload, receiverConfig.publicKey);
         
         const { privateKey, address } = await WalletService.getOrCreateWallet();
@@ -166,6 +203,10 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
                 await executeSingleZkpTransfer({ id: 0 }, myUsdProfile, poolUsdProfile, usdAmountWei);
 
+                // 🚨 POLLING AICI: Așteptăm până când Pool-ul de USD are un nou state în baza de date
+                setTradeStatusText('Verificare sincronizare blockchain (max 10s)...');
+                await waitForPoolSync(0, usdPoolData.encrypted_state);
+
                 setTradeStatusText(`Step 2/2: Receiving ${coin.symbol.toUpperCase()}...`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
@@ -209,6 +250,10 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 };
 
                 await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, cryptoAmountWei);
+
+                // 🚨 POLLING AICI: Așteptăm până când Pool-ul de Crypto are un nou state în baza de date
+                setTradeStatusText('Verificare sincronizare blockchain (max 10s)...');
+                await waitForPoolSync(coin.token_id, cryptoPoolData.encrypted_state);
 
                 setTradeStatusText('Step 2/2: Receiving USD from Pool...');
                 

@@ -40,13 +40,8 @@ contract ZkPrivacyExchange {
         bytes calldata encryptedSenderData,
         bytes calldata encryptedReceiverData
     ) external {
-        // ERROR LOG 1: Chei gresite
         require(verifier.verifyProof(_pA, _pB, _pC, pubSignals), "REVERT: Invalid Groth16 proof! (Matematica a picat)");
-
-        // ERROR LOG 2: Root-ul nu bate (cel mai frecvent cand uiti sa dai reset_system.py)
         require(pubSignals[7] == stateRoot, "REVERT: Root mismatch! (Radacina din Mongo nu bate cu cea din Blockchain)");
-
-        // ERROR LOG 3: Double spend
         uint256 nullifier = pubSignals[5];
         require(!usedNullifiers[nullifier], "REVERT: Nullifier deja folosit! (Double-spend detectat)");
 

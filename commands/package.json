@@ -1,0 +1,9 @@
+{
+  "name": "commands-hash-daemon",
+  "version": "1.0.0",
+  "description": "Node.js hashing helper",
+  "main": "hash_daemon.js",
+  "dependencies": {
+    "circomlibjs": "^0.1.7"
+  }
+}

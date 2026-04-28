@@ -35,10 +35,15 @@ class TradeData(BaseModel):
 @app.post("/generate-proof")
 async def generate_proof(data: TradeData):
     req_id = uuid.uuid4().hex[:8]
+
+
     input_file = f"input_{req_id}.json"
     wtns_file = f"witness_{req_id}.wtns"
     proof_file = f"proof_{req_id}.json"
     pub_file = f"public_{req_id}.json"
+
+    print(f"\n[FASTAPI DEBUG] Date primite pentru proof {req_id}:")
+    print(json.dumps(data.model_dump() if hasattr(data, 'model_dump') else data.dict(), indent=2))
 
     try:
         with open(input_file, "w") as f:
@@ -80,7 +85,6 @@ async def generate_proof(data: TradeData):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     finally:
-        # --- CURĂȚENIA DE PRIMĂVARĂ A FIȘIERELOR ---
         for temp_file in [input_file, wtns_file, proof_file, pub_file]:
             if os.path.exists(temp_file):
                 try:

@@ -1,27 +1,29 @@
 import os
-import sys
 import json
 import subprocess
 import atexit
 import requests
 import ecies
-import time
+import secrets
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
 from pymongo import MongoClient
 from dotenv import load_dotenv
 from web3 import Web3
 from coincurve import PrivateKey as CCPrivateKey
 
-# Indexurile corectate conform noului circuit cu 8 semnale
-OLD_ROOT_IDX = 7
+# INDEXURI SINCRONIZATE CU REALITATEA TA DIN LOG-URI
 NEW_ROOT_IDX = 0
 S_COMM_IDX = 3
 R_COMM_IDX = 4
 NULLIFIER_IDX = 5
+TOKEN_ID_IDX = 7   #
+OLD_ROOT_IDX = 6   #
 
-# FORȚĂM ÎNCĂRCAREA NOII ADRESE DIN .ENV (Ignorăm cache-ul terminalului)
 load_dotenv(override=True)
 
-# --- CONFIGURARE BAZA DE DATE & WEB3 ---
+app = FastAPI()
+
 client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
 
@@ -71,26 +73,21 @@ def get_merkle_proof(leaves, index):
         idx //= 2
     return proof, indices
 
-def submit_to_blockchain(proof, pub_signals, enc_sender, enc_receiver, expected_old_root):
+def submit_to_blockchain(proof, pub_signals, enc_sender, enc_receiver):
+    contract_root = exchange_contract.functions.stateRoot().call()
+    proof_old_root = int(pub_signals[OLD_ROOT_IDX])
 
-    # ❌ ȘTERGE SAU COMENTEAZĂ LINIILE ASTEA:
-    # contract_root = exchange_contract.functions.stateRoot().call()
-    # if str(contract_root) != str(expected_old_root):
-    #     raise Exception(f"Root mismatch! Contract: {contract_root}, Expected: {expected_old_root}")
-
-    # ✅ TRECI DIRECT LA TRANZACȚIE:
-    print("🚀 Sărim peste verificarea stateRoot și trimitem direct tranzacția...")
+    if int(contract_root) != proof_old_root:
+        raise Exception(f"Root mismatch înainte de trimitere! Contract: {contract_root}, Proof: {proof_old_root}")
 
     pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
     pB = [[int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])], [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]]
     pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
-
     pub_sigs = [int(x) for x in pub_signals]
-
     enc_s_bytes = bytes.fromhex(enc_sender.replace('0x', ''))
     enc_r_bytes = bytes.fromhex(enc_receiver.replace('0x', ''))
 
-    # Continuă cu build_transaction cum aveai înainte...
+    # Folosim w3.eth.chain_id ca să nu mai avem eroarea cu 1337 vs 5777
     tx = exchange_contract.functions.executePrivateTrade(
         pA, pB, pC, pub_sigs, enc_s_bytes, enc_r_bytes
     ).build_transaction({
@@ -102,80 +99,98 @@ def submit_to_blockchain(proof, pub_signals, enc_sender, enc_receiver, expected_
     })
 
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
-    tx_receipt = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
+    tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
 
-    receipt = w3.eth.wait_for_transaction_receipt(tx_receipt)
-    if receipt.status == 0:
-        raise Exception("Transaction execution failed on-chain (Revert)")
+    receipt = w3.eth.wait_for_transaction_receipt(tx_hash)
 
-    return tx_receipt.hex()
+    if receipt['status'] == 0:
+        raise Exception("BLOCKCHAIN REVERT! Tranzacția a eșuat pe lanț.")
 
-def give_gift(target_account_id, target_public_key):
-    print(f"Initiem transfer de 500$ din Pool catre Contul #{target_account_id}...")
+    return receipt.transactionHash.hex()
 
-    pool_acc = db.accounts.find_one({"account_id": 0})
-    decrypted_pool = ecies.decrypt(priv_key_hex, bytes.fromhex(pool_acc["encrypted_state"])).decode('utf-8')
-    pool_state = json.loads(decrypted_pool)
+class GiftRequest(BaseModel):
+    account_id: int
+    public_key: str
 
-    leaves = [get_commitment(0, "0", "0", 0)] * 256
-    for acc in db.accounts.find({"account_id": {"$lt": 256}}):
-        leaves[acc["account_id"]] = acc["commitment"]
+@app.post("/api/give-gift")
+def give_gift_api(req: GiftRequest):
+    target_account_id = req.account_id
+    target_public_key = req.public_key
 
-    s_proof, s_indices = get_merkle_proof(leaves, 0)
-    old_root = build_tree_and_root(leaves)
+    try:
+        # 1. Luăm starea Pool-ului USD (ID 0)
+        pool_acc = db.accounts.find_one({"account_id": 0})
+        decrypted_pool = ecies.decrypt(priv_key_hex, bytes.fromhex(pool_acc["encrypted_state"])).decode('utf-8')
+        pool_state = json.loads(decrypted_pool)
 
-    gift_amount = 500 * (10**18)
-    new_pool_balance = int(pool_state["balance"]) - gift_amount
-    new_pool_nonce = int(pool_state["nonce"]) + 1
+        # 2. Verificăm dacă destinatarul există deja
+        target_acc = db.accounts.find_one({"account_id": target_account_id})
 
-    new_pool_comm = get_commitment(0, str(new_pool_balance), pool_state["salt"], new_pool_nonce)
+        # Valorile default pentru un slot „virgin”
+        r_old_balance, r_old_nonce, r_old_salt = "0", "0", "0"
+        r_new_salt = "0" # Păstrăm sarea 0 pentru simplitate la sloturi noi
 
-    mid_leaves = leaves.copy()
-    mid_leaves[0] = new_pool_comm
-    r_proof, r_indices = get_merkle_proof(mid_leaves, target_account_id)
+        if target_acc and target_acc.get("encrypted_state") != "":
+            try:
+                dec_recv = ecies.decrypt(priv_key_hex, bytes.fromhex(target_acc["encrypted_state"])).decode('utf-8')
+                recv_state = json.loads(dec_recv)
+                r_old_balance, r_old_nonce, r_old_salt = str(recv_state["balance"]), str(recv_state["nonce"]), str(recv_state["salt"])
+                r_new_salt = r_old_salt
+            except:
+                raise Exception(f"Slotul #{target_account_id} e ocupat (decriptare eșuată)!")
 
-    fastapi_url = os.environ.get("FASTAPI_ZKP_URL") + "/generate-proof"
-    print(f"Cerem ZK Proof de la {fastapi_url}...")
+        # 3. Construim lista de 256 frunze (Sincronizat cu Reset System)
+        zero_comm = get_commitment(0, "0", "0", 0)
+        leaves = [zero_comm] * 256
+        for acc in db.accounts.find({"account_id": {"$lt": 256}}):
+            leaves[acc["account_id"]] = acc["commitment"]
 
-    payload = {
-        "oldRoot": str(old_root), "tokenId": "0", "amount": str(gift_amount), "fee": "0",
-        "senderBalance": str(pool_state["balance"]), "receiverBalance": "0",
-        "senderNonce": str(pool_state["nonce"]), "receiverNonce": "0",
-        "senderSalt": str(pool_state["salt"]), "receiverSalt": "0",
-        "senderPathElements": [str(x) for x in s_proof],
-        "senderPathIndices": [str(x) for x in s_indices],
-        "receiverPathElements": [str(x) for x in r_proof],
-        "receiverPathIndices": [str(x) for x in r_indices]
-    }
+        # 4. Generăm dovezile Merkle
+        s_proof, s_indices = get_merkle_proof(leaves, 0)
+        old_root = build_tree_and_root(leaves)
+        gift_amount = 500 * (10**18)
 
-    res = requests.post(fastapi_url, json=payload).json()
-    if res.get("status") != "success":
-        print("Eroare la generarea ZK Proof:", res)
-        sys.exit(1)
+        # 5. Calculăm noile stări
+        new_pool_balance, new_pool_nonce = int(pool_state["balance"]) - gift_amount, int(pool_state["nonce"]) + 1
+        new_pool_comm = get_commitment(0, str(new_pool_balance), pool_state["salt"], new_pool_nonce)
 
-    proof = res["proof"]
-    pub_signals = res["publicSignals"]
+        mid_leaves = leaves.copy()
+        mid_leaves[0] = new_pool_comm
+        r_proof, r_indices = get_merkle_proof(mid_leaves, target_account_id)
 
-    new_pool_json = json.dumps({"token_id": 0, "balance": str(new_pool_balance), "salt": pool_state["salt"], "nonce": new_pool_nonce}).encode('utf-8')
-    enc_pool = ecies.encrypt(pool_public_key.replace('0x', ''), new_pool_json).hex()
+        # 6. Cerem dovada ZK de la calculator
+        fastapi_url = os.environ.get("FASTAPI_ZKP_URL") + "/generate-proof"
+        payload = {
+            "oldRoot": str(old_root), "tokenId": "0", "amount": str(gift_amount), "fee": "0",
+            "senderBalance": str(pool_state["balance"]), "receiverBalance": r_old_balance,
+            "senderNonce": str(pool_state["nonce"]), "receiverNonce": r_old_nonce,
+            "senderSalt": str(pool_state["salt"]), "receiverSalt": r_old_salt,
+            "senderPathElements": [str(x) for x in s_proof],
+            "senderPathIndices": [str(x) for x in s_indices],
+            "receiverPathElements": [str(x) for x in r_proof],
+            "receiverPathIndices": [str(x) for x in r_indices]
+        }
 
-    new_recv_json = json.dumps({"token_id": 0, "balance": str(gift_amount), "salt": "0", "nonce": 1}).encode('utf-8')
-    enc_recv = ecies.encrypt(target_public_key.replace('0x', ''), new_recv_json).hex()
+        res = requests.post(fastapi_url, json=payload).json()
+        if res.get("status") != "success":
+            raise Exception(f"ZKP Fail: {res}")
 
-    tx_hash = submit_to_blockchain(proof, pub_signals, enc_pool, enc_recv, old_root)
-    print(f"✅ Succes! Tx Hash: {tx_hash}")
+        # 7. Criptăm noile date pentru MongoDB
+        new_pool_json = json.dumps({"token_id": 0, "balance": str(new_pool_balance), "salt": pool_state["salt"], "nonce": new_pool_nonce}).encode('utf-8')
+        enc_pool = ecies.encrypt(pool_public_key.replace('0x', ''), new_pool_json).hex()
 
-    db.accounts.update_one({"account_id": 0}, {"$set": {"commitment": str(pub_signals[S_COMM_IDX]), "encrypted_state": enc_pool}})
-    db.accounts.update_one({"account_id": target_account_id}, {"$set": {"commitment": str(pub_signals[R_COMM_IDX]), "encrypted_state": enc_recv}})
-    db.merkle_tree.update_one({}, {"$set": {"root": str(pub_signals[NEW_ROOT_IDX])}})
+        new_recv_json = json.dumps({"token_id": 0, "balance": str(int(r_old_balance) + gift_amount), "salt": r_new_salt, "nonce": int(r_old_nonce) + 1}).encode('utf-8')
+        enc_recv = ecies.encrypt(target_public_key.replace('0x', ''), new_recv_json).hex()
 
-    print(f"Baza de date actualizata. Contul #{target_account_id} are acum 500$!")
+        # 8. Trimitere Blockchain
+        tx_hash = submit_to_blockchain(res["proof"], res["publicSignals"], enc_pool, enc_recv)
 
-if __name__ == "__main__":
-    if len(sys.argv) != 3:
-        print("Utilizare: python admin_gift.py <account_id> <public_key>")
-        sys.exit(1)
+        # 9. Actualizare MongoDB (doar dacă tranzacția a trecut)
+        db.accounts.update_one({"account_id": 0}, {"$set": {"commitment": str(res["publicSignals"][S_COMM_IDX]), "encrypted_state": enc_pool}})
+        db.accounts.update_one({"account_id": target_account_id}, {"$set": {"account_id": target_account_id, "commitment": str(res["publicSignals"][R_COMM_IDX]), "encrypted_state": enc_recv}}, upsert=True)
+        db.merkle_tree.update_one({}, {"$set": {"root": str(res["publicSignals"][NEW_ROOT_IDX])}})
 
-    acc_id = int(sys.argv[1])
-    pub_key = sys.argv[2]
-    give_gift(acc_id, pub_key)
+        return {"status": "success", "tx_hash": tx_hash, "message": f"Succes! Contul #{target_account_id} a primit 500 USD."}
+
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
