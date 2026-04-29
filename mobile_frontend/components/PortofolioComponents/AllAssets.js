@@ -11,8 +11,9 @@ export default function AllAssetsScreen({ route }) {
     const livePricesMap = useLivePrices('ALL');
 
     const renderItem = ({ item: asset }) => {
+        // 🚨 FIX 1: Căutăm după asset.symbol, nu asset.ticker
         const liveCoin = Object.values(livePricesMap).find(
-            c => c.symbol?.toLowerCase() === asset.ticker?.toLowerCase()
+            c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
         );
 
         const isPositive = liveCoin ? liveCoin.price_change_percentage_24h >= 0 : true;
@@ -26,8 +27,9 @@ export default function AllAssetsScreen({ route }) {
                     {liveCoin?.image ? (
                         <Image source={{ uri: liveCoin.image }} style={styles.coinIcon} />
                     ) : (
-                        <View style={[styles.iconFallback, { backgroundColor: asset.color }]}>
-                            <Text style={styles.fallbackText}>{asset.ticker[0]}</Text>
+                        // 🚨 FIX 2: Fallback la prima literă din symbol
+                        <View style={[styles.iconFallback, { backgroundColor: asset.color || '#334155' }]}>
+                            <Text style={styles.fallbackText}>{asset.symbol ? asset.symbol[0] : '?'}</Text>
                         </View>
                     )}
                     <View style={[
@@ -44,10 +46,11 @@ export default function AllAssetsScreen({ route }) {
                 </View>
 
                 <View style={styles.cardBody}>
-                    <Text style={styles.coinSymbol}>{asset.ticker}</Text>
-                    <Text style={styles.assetAmount}>{asset.balance_crypto.toFixed(4)}</Text>
+                    {/* 🚨 FIX 3: Folosim variabilele corecte care vin din ZKP (symbol, balance, usd_value) */}
+                    <Text style={styles.coinSymbol}>{asset.symbol}</Text>
+                    <Text style={styles.assetAmount}>{(asset.balance || 0).toFixed(4)}</Text>
                     <Text style={styles.price}>
-                        ${asset.fiat_value.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        ${(asset.usd_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
                     </Text>
                 </View>
             </TouchableOpacity>

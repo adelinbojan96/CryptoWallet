@@ -45,48 +45,54 @@ function StatCard({ label, imageUrl, ticker, color, mainValue, mainColor, subVal
         </TouchableOpacity>
     );
 }
+// StatsBar.js
 
 export function StatsBar({ data }) {
     const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
 
     const derived = useMemo(() => {
-        if (!data?.assets?.length) return null;
+        // 🚨 FIX 1: Folosim allAssets și totalUsdValue din hook
+        const assets = data?.allAssets || [];
+        const totalValue = data?.totalUsdValue || 0;
 
-        const liveOf = (ticker) =>
+        if (assets.length === 0) return null;
+
+        const liveOf = (symbol) =>
             Object.values(livePricesMap).find(
-                (c) => c.symbol?.toLowerCase() === ticker?.toLowerCase(),
+                (c) => c.symbol?.toLowerCase() === symbol?.toLowerCase(),
             );
 
-        // Top Holding
-        const topAsset = data.assets.reduce(
-            (m, a) => (a.percentage > m.percentage ? a : m),
-            data.assets[0],
+        // 🚨 FIX 2: Top Holding (calculăm procentul pe loc)
+        const topAsset = assets.reduce(
+            (m, a) => (a.usd_value > m.usd_value ? a : m),
+            assets[0],
         );
-        const liveTop = liveOf(topAsset?.ticker);
+        const topPercentage = totalValue > 0 ? (topAsset.usd_value / totalValue) * 100 : 0;
+        const liveTop = liveOf(topAsset?.symbol);
 
-        // Best 24H Performer
-        const bestPerformer = data.assets.reduce((best, a) => {
-            const cur  = liveOf(a.ticker)?.price_change_percentage_24h ?? -Infinity;
-            const prev = liveOf(best?.ticker)?.price_change_percentage_24h ?? -Infinity;
+        // 🚨 FIX 3: Best 24H Performer (folosim .symbol)
+        const bestPerformer = assets.reduce((best, a) => {
+            const cur  = liveOf(a.symbol)?.price_change_percentage_24h ?? -Infinity;
+            const prev = liveOf(best?.symbol)?.price_change_percentage_24h ?? -Infinity;
             return cur > prev ? a : best;
-        }, data.assets[0]);
+        }, assets[0]);
 
-        const liveBest   = liveOf(bestPerformer?.ticker);
+        const liveBest   = liveOf(bestPerformer?.symbol);
         const bestChange = liveBest?.price_change_percentage_24h ?? 0;
 
-        // Worst 24H Performer
-        const worstPerformer = data.assets.reduce((worst, a) => {
-            const cur  = liveOf(a.ticker)?.price_change_percentage_24h ?? Infinity;
-            const prev = liveOf(worst?.ticker)?.price_change_percentage_24h ?? Infinity;
+        // 🚨 FIX 4: Worst 24H Performer
+        const worstPerformer = assets.reduce((worst, a) => {
+            const cur  = liveOf(a.symbol)?.price_change_percentage_24h ?? Infinity;
+            const prev = liveOf(worst?.symbol)?.price_change_percentage_24h ?? Infinity;
             return cur < prev ? a : worst;
-        }, data.assets[0]);
+        }, assets[0]);
         
-        const liveWorst   = liveOf(worstPerformer?.ticker);
+        const liveWorst   = liveOf(worstPerformer?.symbol);
         const worstChange = liveWorst?.price_change_percentage_24h ?? 0;
 
         return {
-            topAsset, liveTop,
+            topAsset, topPercentage, liveTop,
             bestPerformer, liveBest, bestChange,
             worstPerformer, liveWorst, worstChange
         };
@@ -95,7 +101,7 @@ export function StatsBar({ data }) {
     if (!derived) return null;
 
     const {
-        topAsset, liveTop,
+        topAsset, topPercentage, liveTop,
         bestPerformer, liveBest, bestChange,
         worstPerformer, liveWorst, worstChange
     } = derived;
@@ -112,11 +118,11 @@ export function StatsBar({ data }) {
             <StatCard
                 label="TOP HOLDING"
                 imageUrl={liveTop?.image}
-                ticker={topAsset?.ticker}
+                ticker={topAsset?.symbol} // 🚨 Folosim .symbol
                 color={topAsset?.color}
-                mainValue={topAsset?.percentage?.toFixed(1) + '%'}
+                mainValue={topPercentage.toFixed(1) + '%'}
                 mainColor="#F1F5F9"
-                subValue={'$' + (topAsset?.fiat_value ?? 0).toLocaleString('en-US', {
+                subValue={'$' + (topAsset?.usd_value ?? 0).toLocaleString('en-US', {
                     minimumFractionDigits: 2, maximumFractionDigits: 2,
                 })}
                 onPress={() => handlePress(topAsset, liveTop)}
@@ -125,7 +131,7 @@ export function StatsBar({ data }) {
             <StatCard
                 label="BEST 24H"
                 imageUrl={liveBest?.image}
-                ticker={bestPerformer?.ticker}
+                ticker={bestPerformer?.symbol}
                 color={bestPerformer?.color}
                 mainValue={(bestChange >= 0 ? '+' : '') + bestChange.toFixed(2) + '%'}
                 mainColor={bestChange >= 0 ? '#4ADE80' : '#F87171'}
@@ -135,7 +141,7 @@ export function StatsBar({ data }) {
             <StatCard
                 label="WORST 24H"
                 imageUrl={liveWorst?.image}
-                ticker={worstPerformer?.ticker}
+                ticker={worstPerformer?.symbol}
                 color={worstPerformer?.color}
                 mainValue={(worstChange >= 0 ? '+' : '') + worstChange.toFixed(2) + '%'}
                 mainColor={worstChange >= 0 ? '#4ADE80' : '#F87171'}

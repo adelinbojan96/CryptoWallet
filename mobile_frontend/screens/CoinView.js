@@ -24,8 +24,8 @@ function downsample(arr, target = 80) {
 export default function CoinView({ route }) {
     const { coin } = route?.params || {};
     const { user } = useContext(AuthContext);
-    const { assets, usdAsset, refreshBalances } = useWalletBalances(user);
-    const targetCrypto = assets.find(a => a.token_id === coin.token_id);
+    const { allAssets, usdAsset, refreshBalances } = useWalletBalances(user);
+    const targetCrypto = allAssets.find(a => a.token_id === coin.token_id);
 
     const [isUsdToCoin, setIsUsdToCoin] = useState(true);
     const [topAmount, setTopAmount]     = useState('');

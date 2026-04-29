@@ -154,14 +154,13 @@ export default function HomeDashboard({ route }) {
 
             <View style={{ zIndex: 5 }}>
                 <BalanceCard
-                    key={`balance_${refreshKey}`}
                     username={username}
                     wallet_address={wallet_address}
                 />
                 <TrendingSection />
             </View>
         </View>
-    ), [username, wallet_address, refreshKey, notifications, hasUnread, clearNotifications, markAsRead, executeClaim, isSearchActive, isDropdownOpen, searchResults]);
+    ), [username, wallet_address, notifications, hasUnread, clearNotifications, markAsRead, executeClaim, isSearchActive, isDropdownOpen, searchResults]);
 
     return (
         <View style={{flex: 1, backgroundColor: '#0F1B2D'}}>

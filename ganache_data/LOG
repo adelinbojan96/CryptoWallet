@@ -1,0 +1,5 @@
+2026/04/29-17:58:00.776713 7ef9aa3fe6c0 Recovering log #180
+2026/04/29-17:58:00.777496 7ef9aa3fe6c0 Level-0 table #184: started
+2026/04/29-17:58:00.778878 7ef9aa3fe6c0 Level-0 table #184: 71656 bytes OK
+2026/04/29-17:58:00.780324 7ef9aa3fe6c0 Delete type=3 #178
+2026/04/29-17:58:00.780347 7ef9aa3fe6c0 Delete type=0 #180

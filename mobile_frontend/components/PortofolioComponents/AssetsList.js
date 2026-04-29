@@ -4,7 +4,7 @@ import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useNavigation } from '@react-navigation/native';
 
 export function AssetsList({ data }) {
-    const assets = data?.assets || [];
+    const assets = Array.isArray(data) ? data.filter(asset => asset.token_id !== 0) : [];
     const anims = useRef([]).current;
     const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
@@ -52,10 +52,13 @@ export function AssetsList({ data }) {
 
             <View style={styles.list}>
                 {assets.map((asset, index) => {
+                    
                     const liveCoin = Object.values(livePricesMap).find(
-                        c => c.symbol?.toLowerCase() === asset.ticker?.toLowerCase()
+                        c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
                     );
-                    const imageUrl = liveCoin?.image;
+                    const imageUrl = liveCoin?.image || asset.image;
+                    
+                    const displayName = liveCoin?.name || asset.symbol || 'Unknown';
 
                     return (
                         <Animated.View
@@ -74,21 +77,22 @@ export function AssetsList({ data }) {
                                     {imageUrl ? (
                                         <Image source={{ uri: imageUrl }} style={styles.coinImage} />
                                     ) : (
-                                        <View style={[styles.iconContainer, { backgroundColor: asset.color }]}>
-                                            <Text style={styles.tickerIconText}>{asset.ticker[0]}</Text>
+                                        <View style={[styles.iconContainer, { backgroundColor: asset.color || '#334155' }]}>
+                                            
+                                            <Text style={styles.tickerIconText}>{asset.symbol ? asset.symbol[0].toUpperCase() : '?'}</Text>
                                         </View>
                                     )}
 
                                     <View>
-                                        <Text style={styles.assetName}>{asset.name}</Text>
+                                        <Text style={styles.assetName}>{displayName}</Text>
                                         <Text style={styles.assetAmount}>
-                                            {(asset.balance_crypto || 0).toFixed(6)} {asset.ticker}
+                                            {(asset.balance || 0).toFixed(6)} {asset.symbol?.toUpperCase()}
                                         </Text>
                                     </View>
                                 </View>
                                 <View style={styles.rightContent}>
                                     <Text style={styles.assetValue}>
-                                        ${(asset.fiat_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                        ${(asset.usd_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                     </Text>
                                 </View>
                             </TouchableOpacity>

@@ -4,9 +4,10 @@ import { AppState } from 'react-native';
 export function useLivePrices(coinId = 'all') {
     const [prices, setPrices] = useState({});
     const sockets = useRef({});
-    const appState = useRef(AppState.currentState);
     const reconnectTimeouts = useRef({});
     const isMounted = useRef(true);
+    const buffer = useRef({}); 
+    const lastUpdate = useRef(0);
 
     const connect = useCallback((id) => {
         if (!isMounted.current) return;
@@ -33,15 +34,22 @@ export function useLivePrices(coinId = 'all') {
                 if (!isMounted.current) return;
                 try {
                     const data = JSON.parse(e.data);
-                    if (data.error) {
-                        return;
-                    }
+                    if (data.error) return;
 
                     if (id === 'ALL' || id === 'all') {
-                        setPrices(prev => ({ ...prev, [data.id]: data }));
+                        buffer.current[data.id] = data;
                     } else {
-                        setPrices(prev => ({ ...prev, [id]: data }));
+                        buffer.current[id] = data;
                     }
+
+                    const now = Date.now();
+                    if (now - lastUpdate.current > 1000) {
+                        setPrices(prev => ({ ...prev, ...buffer.current }));
+
+                        buffer.current = {};
+                        lastUpdate.current = now;
+                    }
+
                 } catch (err) {
                     console.log('JSON Parse Error:', err);
                 }

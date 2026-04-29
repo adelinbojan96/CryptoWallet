@@ -21,14 +21,26 @@ import { useWalletBalances } from '../assets/hooks/useWalletBalances';
 import { useContacts } from '../assets/hooks/useContacts';
 import { useContactSearch } from '../assets/hooks/useContactSearch';
 import { useAvatars } from '../assets/hooks/useAvatars';
+import { useLivePrices } from '../assets/hooks/useLivePrices';
 
 export default function TransferScreen({ route }) {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
-    const { assets, isLoading: isLoadingAssets } = useWalletBalances(user);
+    const { allAssets, isLoading: isLoadingAssets } = useWalletBalances(user);
     const { contacts } = useContacts(); 
     const { avatars } = useAvatars();
-    const availableAssets = assets.filter(a => a.balance > 0);
+    
+    const livePricesMap = useLivePrices('ALL');
+    const assetsWithImages = (allAssets || []).map(asset => {
+        const liveCoin = Object.values(livePricesMap).find(
+            c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
+        );
+        return {
+            ...asset,
+            image: liveCoin?.image || asset.image 
+        };
+    });
+    const availableAssets = assetsWithImages.filter(a => a.balance > 0);
 
     const username = route.params?.username;
     const wallet_address = route.params?.wallet_address;
@@ -61,8 +73,15 @@ export default function TransferScreen({ route }) {
     }, [route.params?.scannedAddress]);
 
     useEffect(() => {
-        if (availableAssets.length > 0 && !selectedAsset) {
-            setSelectedAsset(availableAssets[0]);
+        if (availableAssets.length > 0) {
+            if (!selectedAsset) {
+                setSelectedAsset(availableAssets[0]);
+            } else {
+                const freshAsset = availableAssets.find(a => a.symbol === selectedAsset.symbol);
+                if (freshAsset && freshAsset.image !== selectedAsset.image) {
+                    setSelectedAsset(freshAsset);
+                }
+            }
         }
     }, [availableAssets, selectedAsset]);
 

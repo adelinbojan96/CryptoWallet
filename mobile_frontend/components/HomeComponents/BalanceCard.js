@@ -36,11 +36,14 @@ export function BalanceCard({ username, wallet_address }) {
 
         if (showDetails) {
             setTimeLeft(30);
-            refreshBalances(true); 
             
             Animated.spring(flipAnimation, {
                 toValue: 180, friction: 8, tension: 10, useNativeDriver: true
             }).start();
+
+            setTimeout(() => {
+                refreshBalances(true); 
+            }, 100); 
 
             interval = setInterval(() => {
                 setTimeLeft((prev) => {

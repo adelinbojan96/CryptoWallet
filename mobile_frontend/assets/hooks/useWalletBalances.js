@@ -1,118 +1,183 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { DeviceEventEmitter } from 'react-native';
+import { WalletService } from '../../components/WalletService'; 
 import { ethers } from 'ethers';
-import { WalletService } from '../../components/WalletService';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import AsyncStorage from '@react-native-async-storage/async-storage'; 
 
-export function useWalletBalances(user) {
-    const [assets, setAssets] = useState([]);
+export const useWalletBalances = (user) => {
     const [usdAsset, setUsdAsset] = useState(null);
+    const [allAssets, setAllAssets] = useState([]);
+    const [totalUsdValue, setTotalUsdValue] = useState(0);
     const [isLoading, setIsLoading] = useState(true);
-    const isFetching = useRef(false);
 
-    const loadOfflineCache = async () => {
-        const id = user?.username || user?.id;
-        if (!id) return;
+    const loadFromCache = async () => {
         try {
-            const cached = await AsyncStorage.getItem(`zk_offline_balances_${id}`);
-            if (cached) {
-                const parsed = JSON.parse(cached);
-                if (parsed.assets) setAssets(parsed.assets);
-                if (parsed.usdAsset) setUsdAsset(parsed.usdAsset);
-                setIsLoading(false);
+            const cachedData = await AsyncStorage.getItem('@wallet_ui_cache');
+            if (cachedData) {
+                const { cachedUsd, cachedAll, cachedTotal } = JSON.parse(cachedData);
+                setUsdAsset(cachedUsd);
+                setAllAssets(cachedAll);
+                setTotalUsdValue(cachedTotal);
+                setIsLoading(false); 
             }
-        } catch (e) { console.error("Cache load error:", e); }
+        } catch (e) {
+            console.log("No cache found, waiting for network...");
+        }
     };
 
-    const fetchBalances = useCallback(async (isSilent = false) => {
-        const id = user?.username || user?.id;
-        if (!id || isFetching.current) {
-            if (!isSilent) setIsLoading(false);
-            return;
-        }
-
-        isFetching.current = true;
+    const refreshBalances = useCallback(async (showLoading = false) => {
+        if (showLoading && allAssets.length === 0) setIsLoading(true);
+        
         try {
-            if (!isSilent && assets.length === 0) setIsLoading(true);
-            
-            const formatUnits = ethers.utils ? ethers.utils.formatUnits : ethers.formatUnits;
-            let foundUsd = null;
-            const foundCrypto = [];
-
-            // 1. Fetch token metadata from Gateway (Fixing the 404)
-            let tokensMeta = [];
-            try {
-                const metaResp = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/public-tokens/`);
-                if (metaResp.ok) {
-                    const metaData = await metaResp.json();
-                    tokensMeta = metaData.tokens || [];
-                }
-            } catch(e) {}
-
-            // 2. Fetch ZK Sync State
-            const syncResponse = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/sync-accounts/`);
-            const { updates } = await syncResponse.json();
-
-            for (let update of updates) {
-                if (!update.encrypted_state || update.account_id < 32) continue;
-
-                const hKey = `slot_hash_${update.account_id}`;
-                const dKey = `slot_data_${update.account_id}`;
-
-                try {
-                    const savedHash = await AsyncStorage.getItem(hKey);
-                    let decryptedStr = (savedHash === update.encrypted_state) 
-                        ? await AsyncStorage.getItem(dKey)
-                        : await WalletService.decryptL1Data(update.encrypted_state);
-
-                    if (decryptedStr) {
-                        if (savedHash !== update.encrypted_state) {
-                            await AsyncStorage.setItem(hKey, update.encrypted_state);
-                            await AsyncStorage.setItem(dKey, decryptedStr);
-                        }
-
-                        const state = JSON.parse(decryptedStr);
-                        const rawBal = state.balance || "0";
-                        const tid = state.token_id;
-
-                        if (tid === 0) {
-                            foundUsd = {
-                                symbol: "USD", name: "US Dollar",
-                                balance: parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(2)),
-                                raw_balance: rawBal, salt: state.salt || "0", nonce: state.nonce || 0,
-                                usdRate: 1, color: "#22C55E", token_id: 0, account_id: update.account_id
-                            };
-                        } else {
-                            const meta = tokensMeta.find(t => t.token_id === tid) || {};
-                            foundCrypto.push({
-                                symbol: meta.ticker || `TKN${tid}`, name: meta.name || `Token ${tid}`,
-                                balance: parseFloat(parseFloat(formatUnits(rawBal, 18)).toFixed(6)),
-                                raw_balance: rawBal, salt: state.salt || "0", nonce: state.nonce || 0,
-                                usdRate: meta.current_price || 0, color: meta.color || "#627EEA",
-                                token_id: tid, image: meta.image || null, account_id: update.account_id
-                            });
-                        }
-                    }
-                } catch (e) {} 
+            // 1. Cooldown Check
+            const lastFetchStr = await AsyncStorage.getItem('@last_sync_time');
+            const lastFetchTime = lastFetchStr ? parseInt(lastFetchStr, 10) : 0;
+            const now = Date.now();
+            if (now - lastFetchTime < 60000 && !showLoading) {
+                setIsLoading(false);
+                return; 
             }
 
-            const finalUsd = foundUsd || { symbol: "USD", balance: 0, raw_balance: "0", usdRate: 1, color: "#22C55E", token_id: 0 };
-            setUsdAsset(finalUsd);
-            setAssets(foundCrypto);
+            // 2. Get the old cache
+            const rawCache = await AsyncStorage.getItem('@smart_hash_map');
+            let oldSmartCache = rawCache ? JSON.parse(rawCache) : {};
 
-            await AsyncStorage.setItem(`zk_offline_balances_${id}`, JSON.stringify({ usdAsset: finalUsd, assets: foundCrypto }));
+            const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+            
+            // 3. FETCH EVERYTHING ALWAYS (last_id=-1 ensures we never miss a slot)
+            const [priceResp, syncResp] = await Promise.all([
+                fetch(`${GATEWAY_URL}/public-tokens/`),
+                fetch(`${GATEWAY_URL}/sync-accounts/?last_id=-1`)
+            ]);
+
+            const priceData = await priceResp.json();
+            const syncData = await syncResp.json();
+            const tokenPrices = priceData.tokens || [];
+
+            if (syncData.status === "success") {
+                let currentSmartCache = {};
+
+                // 4. THE NEW LOGIC: Compare the incoming list with our old cache
+                syncData.updates.forEach(upd => {
+                    const accIdStr = upd.account_id.toString();
+                    
+                    // Did the encrypted state stay EXACTLY the same?
+                    if (oldSmartCache[accIdStr] && oldSmartCache[accIdStr].encrypted_state === upd.encrypted_state) {
+                        // Keep the old decrypted data! No heavy math needed!
+                        currentSmartCache[accIdStr] = oldSmartCache[accIdStr];
+                    } else {
+                        // It changed or it's a brand new coin. We must decrypt it.
+                        currentSmartCache[accIdStr] = {
+                            encrypted_state: upd.encrypted_state,
+                            decrypted_data: null 
+                        };
+                    }
+                });
+
+                let assetsFound = [];
+                let runningTotal = 0;
+                let usdAssetFound = null;
+
+                // 5. Process the Hash Map (Change 'smartCache' to 'currentSmartCache' here!)
+                console.log(`[Balances] Starting to process ${Object.keys(currentSmartCache).length} slots from cache...`);
+                
+                for (const accId in currentSmartCache) {
+                    const slot = currentSmartCache[accId];
+                    let decryptedObj = slot.decrypted_data;
+
+                    // 🚨 If we already know this slot isn't ours, skip it instantly!
+                    if (decryptedObj === "NOT_MINE") continue;
+
+                    try {
+                        if (!decryptedObj) {
+                            await new Promise(resolve => setTimeout(resolve, 1)); // Let UI breathe
+                            
+                            console.log(`[Balances] Attempting to decrypt slot #${accId}...`);
+                            const rawDecrypted = await WalletService.decryptL1Data(slot.encrypted_state);
+                            
+                            // Log exactly what comes out of the decryptor before we try to parse it
+                            console.log(`[Balances] Slot #${accId} Raw Decrypted:`, rawDecrypted);
+                            
+                            decryptedObj = JSON.parse(rawDecrypted);
+                            
+                            // Save it back to the map so we NEVER decrypt it again unless it changes
+                            currentSmartCache[accId].decrypted_data = decryptedObj;
+                            console.log(`[Balances] Successfully decrypted and saved slot #${accId}! Data:`, decryptedObj);
+                        }
+
+                        // Now we apply the prices and format it for the UI
+                        if (decryptedObj && parseFloat(decryptedObj.balance) > 0) { 
+                            const numericAccId = parseInt(accId, 10);
+                            const tokenId = numericAccId < 32 ? numericAccId : (numericAccId % 32);
+                            
+                            const tokenMeta = tokenPrices.find(t => t.token_id === tokenId);
+                            const price = tokenMeta ? tokenMeta.current_price : (tokenId === 0 ? 1 : 0);
+                            
+                            const balanceEth = parseFloat(ethers.utils.formatUnits(decryptedObj.balance, 18));
+                            const valueInUsd = balanceEth * price;
+
+                            console.log(`[Balances] FOUND COIN! TokenID: ${tokenId}, Balance: ${balanceEth}, USD: $${valueInUsd}`);
+
+                            const assetInfo = {
+                                ...decryptedObj,
+                                account_id: numericAccId,
+                                token_id: tokenId,
+                                symbol: tokenMeta ? tokenMeta.ticker : (tokenId === 0 ? "USD" : "???"),
+                                balance: balanceEth,
+                                raw_balance: decryptedObj.balance,
+                                usd_value: valueInUsd,
+                                color: tokenMeta ? tokenMeta.color : "#C8E62E"
+                            };
+
+                            assetsFound.push(assetInfo);
+                            runningTotal += valueInUsd;
+
+                            if (tokenId === 0) usdAssetFound = assetInfo;
+                        } else if (decryptedObj) {
+                            console.log(`[Balances] Slot #${accId} is ours, but balance is 0.`);
+                        }
+                    } catch (e) {
+                        console.log(`[Balances] ❌ FAILED on slot #${accId}. Error: ${e.message}`);
+                        
+                        // 🚨 FIXED: Use currentSmartCache
+                        currentSmartCache[accId].decrypted_data = "NOT_MINE";
+                        continue;
+                    }
+                }
+                
+                console.log(`[Balances] Finished! Found ${assetsFound.length} valid assets. Total USD: $${runningTotal}`);
+
+                assetsFound.sort((a, b) => b.usd_value - a.usd_value);
+
+                setAllAssets(assetsFound);
+                setTotalUsdValue(runningTotal);
+                setUsdAsset(usdAssetFound);
+
+                // 6. Save Everything
+                // 🚨 FIXED: Removed maxId, updated to currentSmartCache
+                await Promise.all([
+                    AsyncStorage.setItem('@smart_hash_map', JSON.stringify(currentSmartCache)), 
+                    AsyncStorage.setItem('@last_sync_time', now.toString()), 
+                    AsyncStorage.setItem('@wallet_ui_cache', JSON.stringify({ 
+                        cachedUsd: usdAssetFound,
+                        cachedAll: assetsFound,
+                        cachedTotal: runningTotal
+                    }))
+                ]);
+            }
+        } catch (error) {
+            console.error("[Balances] Eroare la sincronizare:", error);
         } finally {
-            isFetching.current = false;
             setIsLoading(false);
         }
-    }, [user]);
-
-    useEffect(() => { loadOfflineCache().then(() => fetchBalances(true)); }, [fetchBalances]);
+    }, [user, allAssets.length]);
 
     useEffect(() => {
-        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => fetchBalances(true));
+        loadFromCache().then(() => refreshBalances(false));
+        
+        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => refreshBalances(false));
         return () => sub.remove();
-    }, [fetchBalances]);
+    }, [refreshBalances]);
 
-    return { assets, usdAsset, isLoading, refreshBalances: fetchBalances };
-}
+    return { usdAsset, allAssets, totalUsdValue, isLoading, refreshBalances };
+};

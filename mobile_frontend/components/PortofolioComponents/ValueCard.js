@@ -21,6 +21,7 @@ function formatAbsUSD(n) {
 }
 
 function downsample(arr, target = 80) {
+    if (!arr || arr.length === 0) return new Array(target).fill(0);
     if (arr.length <= target) return arr;
     const result = [];
     const step = (arr.length - 1) / (target - 1);
@@ -34,9 +35,11 @@ export function ValueCard({ data }) {
     const livePricesMap = useLivePrices('ALL');
 
     const derived = useMemo(() => {
-        const currentTotal = data?.total_crypto_usd ?? 0;
+        const currentTotal = data?.totalUsdValue ?? 0;
+        const allAssets = data?.allAssets ?? [];
 
-        if (!data?.assets || data.assets.length === 0) {
+        // Dacă nu ai niciun ban sau datele se încarcă, dăm o linie plată de siguranță
+        if (allAssets.length === 0) {
             return { 
                 currentTotal, 
                 profitAbs: 0, 
@@ -47,55 +50,62 @@ export function ValueCard({ data }) {
             };
         }
 
-        const liveOf = (ticker) =>
+        const liveOf = (symbol) =>
             Object.values(livePricesMap).find(
-                (c) => c.symbol?.toLowerCase() === ticker?.toLowerCase(),
+                (c) => c.symbol?.toLowerCase() === symbol?.toLowerCase(),
             );
 
-        let maxLen = 0;
-        data.assets.forEach((a) => {
-            const len = liveOf(a.ticker)?.sparkline_in_7d?.price?.length ?? 0;
+        // Găsim cel mai lung grafic din portofoliu (de obicei 168 de ore)
+        let maxLen = 1; 
+        allAssets.forEach((a) => {
+            const len = liveOf(a.symbol)?.sparkline_in_7d?.price?.length ?? 0;
             if (len > maxLen) maxLen = len;
         });
 
-        let rawPrices = [];
-        if (maxLen > 0) {
-            rawPrices = new Array(maxLen).fill(0);
-            data.assets.forEach((a) => {
-                const sp = liveOf(a.ticker)?.sparkline_in_7d?.price;
-                if (!sp) return;
+        // 🚨 REPARARE GRAFIC "TRASH"
+        let rawPrices = new Array(maxLen).fill(0);
+
+        allAssets.forEach((a) => {
+            const sp = liveOf(a.symbol)?.sparkline_in_7d?.price;
+            
+            if (!sp || sp.length === 0) {
+                // Dacă e USD sau monedă fără grafic, îi adăugăm valoarea pe TOATĂ durata istorică
+                const flatValue = a.usd_value || (a.balance * 1);
+                for (let i = 0; i < maxLen; i++) {
+                    rawPrices[i] += flatValue;
+                }
+            } else {
+                // Dacă e Crypto, calculăm istoricul exact
                 const diff = maxLen - sp.length;
                 for (let i = 0; i < sp.length; i++) {
-                    rawPrices[i + diff] += (a.balance_crypto ?? 0) * sp[i];
+                    rawPrices[i + diff] += (a.balance ?? 0) * sp[i];
                 }
-            });
-        }
+            }
+        });
 
-        if (rawPrices.length > 0) rawPrices[rawPrices.length - 1] = currentTotal;
-        else rawPrices = [currentTotal, currentTotal];
+        // 🚨 NU mai suprascriem ultimul punct (aia făcea racheta urâtă!)
+        // rawPrices[rawPrices.length - 1] = currentTotal; <- ȘTERS!
 
-        const baseValue = rawPrices[0];
+        const baseValue = rawPrices[0] || currentTotal;
         const profitAbs = currentTotal - baseValue;
         const profitPct = baseValue !== 0 ? (profitAbs / baseValue) * 100 : 0;
         const isProfit  = profitAbs >= 0;
 
-        const deltaSeries = downsample(
-            rawPrices.map((v) => v - baseValue),
-            80,
-        );
-
-        const minVal    = Math.min(...deltaSeries);
-        const offset    = minVal < 0 ? Math.abs(minVal) : 0;
+        const deltaSeries = downsample(rawPrices, 80);
+        
+        // Ajustare offset ca să nu cadă sub grafic
+        const minVal = Math.min(...deltaSeries);
+        const offset = minVal < 0 ? Math.abs(minVal) : 0;
         let chartData = deltaSeries.map((v) => Math.max(v + offset, 0));
 
+        // Dacă linia e complet plată, o ajutăm să se deseneze
         const maxVal = Math.max(...chartData);
-        if (maxVal === 0) {
-            chartData = chartData.map(v => v + 0.0001);
-        }
-        const chartLabels = new Array(chartData.length).fill('');
+        if (maxVal === 0) chartData = chartData.map(v => v + 0.0001);
 
+        const chartLabels = new Array(chartData.length).fill('');
         return { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels };
-    }, [data, livePricesMap]);
+        
+    }, [data, livePricesMap]); // Recalculează DOAR când vin prețuri noi sau se schimbă balanța
 
     if (!derived) return null;
 
@@ -166,110 +176,25 @@ export function ValueCard({ data }) {
                     withVerticalLabels={false}
                     fromZero={false}
                 />
-
-                <View style={styles.xAxisRow}>
-                    <Text style={styles.xLabel}>7d ago</Text>
-                    <Text style={styles.xLabel}>5d</Text>
-                    <Text style={styles.xLabel}>3d</Text>
-                    <Text style={styles.xLabel}>1d</Text>
-                    <Text style={[styles.xLabel, { color: '#94A3B8' }]}>Now</Text>
-                </View>
             </View>
-
             <View style={styles.divider} />
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: {
-        paddingTop: 60,
-        marginBottom: 0,
-    },
-
-    header: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'flex-end',
-        paddingHorizontal: 24,
-        marginBottom: 4,
-    },
-    labelMuted: {
-        color: '#64748B',
-        fontSize: 11,
-        fontWeight: '600',
-        letterSpacing: 1.2,
-        marginBottom: 4,
-    },
-    totalValue: {
-        fontSize: 28,
-        fontWeight: '800',
-        color: '#F1F5F9',
-        letterSpacing: -1.5,
-    },
-    plPill: {
-        borderWidth: 1,
-        borderRadius: 20,
-        paddingHorizontal: 13,
-        paddingVertical: 6,
-        marginBottom: 6,
-    },
-    plPillText: {
-        fontSize: 13,
-        fontWeight: '700',
-        letterSpacing: 0.2,
-    },
-
-    plRow: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 24,
-        marginBottom: 14,
-    },
-    plArrow: {
-        fontSize: 13,
-        marginRight: 5,
-    },
-    plAbs: {
-        fontSize: 18,
-        fontWeight: '700',
-        letterSpacing: -0.5,
-    },
-    plLabel: {
-        color: '#475569',
-        fontSize: 14,
-        fontWeight: '400',
-    },
-    trendLabel: {
-        fontSize: 14,
-        fontWeight: '400',
-        textAlign: 'right',
-        flex: 1,
-    },
-    chartWrapper: {
-        width: screenWidth,
-        overflow: 'hidden',
-    },
-    chart: {
-        paddingRight: 0,
-        marginLeft: -16,   
-        marginBottom: -20,
-    },
-    xAxisRow: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        paddingHorizontal: 20,
-        marginTop: 6,
-        marginBottom: 14,
-    },
-    xLabel: {
-        color: '#475569',
-        fontSize: 11,
-        fontWeight: '500',
-    },
-
-    divider: {
-        height: 1,
-        backgroundColor: 'rgba(42,59,85,0.45)',
-    },
+    container: { paddingTop: 60, marginBottom: 0 },
+    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', paddingHorizontal: 24, marginBottom: 4 },
+    labelMuted: { color: '#64748B', fontSize: 11, fontWeight: '600', letterSpacing: 1.2, marginBottom: 4 },
+    totalValue: { fontSize: 28, fontWeight: '800', color: '#F1F5F9', letterSpacing: -1.5 },
+    plPill: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, paddingVertical: 6, marginBottom: 6 },
+    plPillText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
+    plRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, marginBottom: 14 },
+    plArrow: { fontSize: 13, marginRight: 5 },
+    plAbs: { fontSize: 18, fontWeight: '700', letterSpacing: -0.5 },
+    plLabel: { color: '#475569', fontSize: 14, fontWeight: '400' },
+    trendLabel: { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
+    chartWrapper: { width: screenWidth, overflow: 'hidden' },
+    chart: { paddingRight: 0, marginLeft: -16, marginBottom: -20 },
+    divider: { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 20 },
 });
