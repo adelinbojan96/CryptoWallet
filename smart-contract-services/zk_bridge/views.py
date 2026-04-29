@@ -159,16 +159,23 @@ def get_pool_status(request):
         if not pool_acc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
 
-        empty_slots = db.accounts.find({
-            "account_id": {"$gte": 32},
-            "encrypted_state": ""
-        })
+        user_slots = db.accounts.find({"account_id": {"$gte": 32}})
 
         first_empty_id = None
-        for slot in empty_slots:
-            if slot["account_id"] % 32 == token_id:
-                first_empty_id = slot["account_id"]
-                break
+        first_empty_salt = "0"
+        priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
+
+        for slot in user_slots:
+            try:
+                dec_bytes = ecies.decrypt(priv_key_hex, bytes.fromhex(slot["encrypted_state"]))
+                dec = json.loads(dec_bytes.decode('utf-8'))
+
+                if int(dec["balance"]) == 0 and int(dec["token_id"]) == token_id:
+                    first_empty_id = slot["account_id"]
+                    first_empty_salt = dec["salt"]
+                    break
+            except:
+                continue
 
         if first_empty_id is None:
              return JsonResponse({"status": "error", "message": "Nu mai sunt sloturi libere pentru această monedă!"}, status=400)
@@ -184,7 +191,7 @@ def get_pool_status(request):
             "encrypted_state": pool_acc["encrypted_state"],
             "leaves": leaves,
             "first_empty_id": first_empty_id,
-            "first_empty_salt": "0"
+            "first_empty_salt": first_empty_salt
         })
     except Exception as e:
         traceback.print_exc()

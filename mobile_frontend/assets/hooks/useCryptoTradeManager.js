@@ -96,11 +96,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         });
         const encSender = await WalletService.encryptDataForAddress(senderPayload, senderConfig.publicKey);
 
-        let newReceiverSalt = receiverConfig.salt.toString();
-        if (receiverConfig.salt.toString() === "0" && receiverConfig.nonce.toString() === "0") {
-            const randomBytes = ethers.utils.randomBytes(16);
-            newReceiverSalt = ethers.BigNumber.from(randomBytes).toString();
-        }
+        let newReceiverSalt = receiverConfig.salt.toString(); 
 
         const receiverPayload = JSON.stringify({ 
             token_id: tokenData.id, 
@@ -214,7 +210,9 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 const cryptoPoolData = await cryptoPoolResp.json();
                 const decCryptoPool = await WalletService.decryptPoolState(cryptoPoolData.encrypted_state);
 
-                const receiverId = myCryptoProfile.accountId !== 0 ? myCryptoProfile.accountId : cryptoPoolData.first_empty_id;
+                const receiverId = myCryptoProfile.accountId !== 0 
+                    ? myCryptoProfile.accountId 
+                    : cryptoPoolData.first_empty_id;
 
                 const poolCryptoProfile = {
                     accountId: cryptoPoolData.pool_account_id,
@@ -223,17 +221,23 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: decCryptoPool.nonce,
                     publicKey: poolPublicKey
                 };
+                
+                const receiverSalt = myCryptoProfile.accountId !== 0 
+                    ? myCryptoProfile.salt 
+                    : cryptoPoolData.first_empty_salt;
 
-                const myTargetCryptoProfile = { ...myCryptoProfile, accountId: receiverId };
+                const myTargetCryptoProfile = { 
+                    ...myCryptoProfile, 
+                    accountId: receiverId,
+                    salt: receiverSalt 
+                };
 
                 await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoAmountWei);
 
             } else {
-                // ================= SELL (CRYPTO -> USD) =================
                 if (myCryptoProfile.accountId === 0) {
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }
-
                 setTradeStatusText(`Step 1/2: Sending ${coin.symbol.toUpperCase()} to Pool...`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
@@ -248,10 +252,8 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: decCryptoPool.nonce,
                     publicKey: poolPublicKey
                 };
-
                 await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, cryptoAmountWei);
 
-                // 🚨 POLLING AICI: Așteptăm până când Pool-ul de Crypto are un nou state în baza de date
                 setTradeStatusText('Verificare sincronizare blockchain (max 10s)...');
                 await waitForPoolSync(coin.token_id, cryptoPoolData.encrypted_state);
 
@@ -270,7 +272,21 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     publicKey: poolPublicKey
                 };
 
-                await executeSingleZkpTransfer({ id: 0 }, poolUsdProfile, myUsdProfile, usdAmountWei);
+                const receiverUsdId = myUsdProfile.accountId !== 0 
+                    ? myUsdProfile.accountId 
+                    : usdPoolData.first_empty_id;
+                
+                const receiverUsdSalt = myUsdProfile.accountId !== 0 
+                    ? myUsdProfile.salt 
+                    : usdPoolData.first_empty_salt;
+
+                const myTargetUsdProfile = { 
+                    ...myUsdProfile, 
+                    accountId: receiverUsdId,
+                    salt: receiverUsdSalt 
+                };
+
+                await executeSingleZkpTransfer({ id: 0 }, poolUsdProfile, myTargetUsdProfile, usdAmountWei);
             }
 
             const newTx = {

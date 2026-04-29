@@ -1,25 +1,31 @@
-import React, { useMemo } from 'react';
-import { View, Text, StyleSheet, Dimensions } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
+import { useCostBasis } from '../../assets/hooks/useCostBasis';
 
 const screenWidth = Dimensions.get('window').width;
+
+const PERIODS = [
+  { label: '1D', points: 24 },
+  { label: '7D', points: 80 },
+  { label: '1M', points: 80 },
+  { label: '3M', points: 80 },
+  { label: '1Y', points: 80 },
+];
 
 function formatUSD(n) {
     return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
-
 function formatPct(n) {
     return (n >= 0 ? '+' : '') + n.toFixed(2) + '%';
 }
-
 function formatAbsUSD(n) {
     const abs = Math.abs(n);
-    if (abs >= 1_000_000) return '$' + (abs / 1_000_000).toFixed(2) + 'M';
-    if (abs >= 1_000)     return '$' + (abs / 1_000).toFixed(2) + 'k';
-    return '$' + abs.toFixed(2);
+    if (abs >= 1_000_000) return (n < 0 ? '-' : '') + '$' + (abs / 1_000_000).toFixed(2) + 'M';
+    if (abs >= 1_000)     return (n < 0 ? '-' : '') + '$' + (abs / 1_000).toFixed(2) + 'k';
+    return (n < 0 ? '-' : '') + '$' + abs.toFixed(2);
 }
-
 function downsample(arr, target = 80) {
     if (!arr || arr.length === 0) return new Array(target).fill(0);
     if (arr.length <= target) return arr;
@@ -32,50 +38,52 @@ function downsample(arr, target = 80) {
 }
 
 export function ValueCard({ data }) {
+    const [activePeriod, setActivePeriod] = useState('7D');
     const livePricesMap = useLivePrices('ALL');
+    const { costBasis } = useCostBasis();
 
     const derived = useMemo(() => {
         const currentTotal = data?.totalUsdValue ?? 0;
         const allAssets = data?.allAssets ?? [];
 
-        // Dacă nu ai niciun ban sau datele se încarcă, dăm o linie plată de siguranță
         if (allAssets.length === 0) {
-            return { 
-                currentTotal, 
-                profitAbs: 0, 
-                profitPct: 0, 
-                isProfit: true, 
-                chartData: new Array(80).fill(0.0001), 
-                chartLabels: new Array(80).fill('') 
+            return {
+                currentTotal,
+                profitAbs: 0, profitPct: 0, isProfit: true,
+                chartData: new Array(80).fill(0.0001),
+                chartLabels: new Array(80).fill(''),
             };
         }
 
         const liveOf = (symbol) =>
-            Object.values(livePricesMap).find(
-                (c) => c.symbol?.toLowerCase() === symbol?.toLowerCase(),
-            );
+            Object.values(livePricesMap).find(c => c.symbol?.toLowerCase() === symbol?.toLowerCase());
 
-        // Găsim cel mai lung grafic din portofoliu (de obicei 168 de ore)
-        let maxLen = 1; 
+        let maxLen = 1;
         allAssets.forEach((a) => {
             const len = liveOf(a.symbol)?.sparkline_in_7d?.price?.length ?? 0;
             if (len > maxLen) maxLen = len;
         });
 
-        // 🚨 REPARARE GRAFIC "TRASH"
         let rawPrices = new Array(maxLen).fill(0);
+        let totalHistoricalCost = 0;
 
         allAssets.forEach((a) => {
             const sp = liveOf(a.symbol)?.sparkline_in_7d?.price;
-            
-            if (!sp || sp.length === 0) {
-                // Dacă e USD sau monedă fără grafic, îi adăugăm valoarea pe TOATĂ durata istorică
-                const flatValue = a.usd_value || (a.balance * 1);
-                for (let i = 0; i < maxLen; i++) {
-                    rawPrices[i] += flatValue;
-                }
+            const sym = a.symbol?.toUpperCase();
+
+            if (sym !== 'USD' && costBasis[sym] && costBasis[sym].amount > 0) {
+                const ratio = a.balance / costBasis[sym].amount;
+                totalHistoricalCost += costBasis[sym].totalCost * ratio;
+            } else if (sym === 'USD') {
+                totalHistoricalCost += a.balance;
             } else {
-                // Dacă e Crypto, calculăm istoricul exact
+                totalHistoricalCost += a.usd_value;
+            }
+
+            if (!sp || sp.length === 0) {
+                const flatValue = a.usd_value || a.balance * 1;
+                for (let i = 0; i < maxLen; i++) rawPrices[i] += flatValue;
+            } else {
                 const diff = maxLen - sp.length;
                 for (let i = 0; i < sp.length; i++) {
                     rawPrices[i + diff] += (a.balance ?? 0) * sp[i];
@@ -83,37 +91,36 @@ export function ValueCard({ data }) {
             }
         });
 
-        // 🚨 NU mai suprascriem ultimul punct (aia făcea racheta urâtă!)
-        // rawPrices[rawPrices.length - 1] = currentTotal; <- ȘTERS!
+        // Slice based on selected period
+        const selectedPeriod = PERIODS.find(p => p.label === activePeriod);
+        const targetPoints = selectedPeriod?.points ?? 80;
+        const sliced = rawPrices.length > targetPoints
+            ? rawPrices.slice(rawPrices.length - targetPoints)
+            : rawPrices;
 
-        const baseValue = rawPrices[0] || currentTotal;
-        const profitAbs = currentTotal - baseValue;
-        const profitPct = baseValue !== 0 ? (profitAbs / baseValue) * 100 : 0;
-        const isProfit  = profitAbs >= 0;
+        const profitAbs = currentTotal - totalHistoricalCost;
+        const profitPct = totalHistoricalCost !== 0
+            ? (currentTotal / totalHistoricalCost - 1) * 100 : 0;
+        const isProfit = profitAbs >= 0;
 
-        const deltaSeries = downsample(rawPrices, 80);
-        
-        // Ajustare offset ca să nu cadă sub grafic
+        const deltaSeries = downsample(sliced, targetPoints);
         const minVal = Math.min(...deltaSeries);
         const offset = minVal < 0 ? Math.abs(minVal) : 0;
         let chartData = deltaSeries.map((v) => Math.max(v + offset, 0));
+        if (Math.max(...chartData) === 0) chartData = chartData.map(v => v + 0.0001);
 
-        // Dacă linia e complet plată, o ajutăm să se deseneze
-        const maxVal = Math.max(...chartData);
-        if (maxVal === 0) chartData = chartData.map(v => v + 0.0001);
-
-        const chartLabels = new Array(chartData.length).fill('');
-        return { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels };
-        
-    }, [data, livePricesMap]); // Recalculează DOAR când vin prețuri noi sau se schimbă balanța
+        return {
+            currentTotal, profitAbs, profitPct, isProfit,
+            chartData,
+            chartLabels: new Array(chartData.length).fill(''),
+        };
+    }, [data, livePricesMap, costBasis, activePeriod]);
 
     if (!derived) return null;
-
     const { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels } = derived;
-
     const accentColor = isProfit ? '#4ADE80' : '#F87171';
     const accentRgb   = isProfit ? '74,222,128' : '248,113,113';
-    
+
     const chartConfig = {
         backgroundGradientFromOpacity : 0,
         backgroundGradientToOpacity   : 0,
@@ -131,6 +138,7 @@ export function ValueCard({ data }) {
 
     return (
         <View style={styles.container}>
+            {/* ── Header ── */}
             <View style={styles.header}>
                 <View>
                     <Text style={styles.labelMuted}>PORTFOLIO VALUE</Text>
@@ -149,6 +157,7 @@ export function ValueCard({ data }) {
                 </View>
             </View>
 
+            {/* ── P&L row ── */}
             <View style={styles.plRow}>
                 <Text style={[styles.plArrow, { color: accentColor }]}>
                     {isProfit ? '▲' : '▼'}
@@ -156,10 +165,12 @@ export function ValueCard({ data }) {
                 <Text style={[styles.plAbs, { color: accentColor }]}>
                     {formatAbsUSD(profitAbs)}
                 </Text>
-                <Text style={styles.plLabel}>   vs 7 days ago</Text>
-                <Text style={[styles.trendLabel, { color: accentColor }]}>{isProfit ? "  Bullish Trend" : "  Bearish Trend"}</Text>
+                <Text style={[styles.trendLabel, { color: accentColor }]}>
+                    {isProfit ? '  Bullish Trend' : '  Bearish Trend'}
+                </Text>
             </View>
 
+            {/* ── Chart ── */}
             <View style={styles.chartWrapper}>
                 <LineChart
                     data={{ labels: chartLabels, datasets: [{ data: chartData }] }}
@@ -177,24 +188,72 @@ export function ValueCard({ data }) {
                     fromZero={false}
                 />
             </View>
+
+            {/* ── Period selector ── */}
+            <View style={styles.periodRow}>
+                {PERIODS.map((p) => {
+                    const isActive = activePeriod === p.label;
+                    return (
+                        <TouchableOpacity
+                            key={p.label}
+                            style={[
+                                styles.periodBtn,
+                                isActive && { backgroundColor: accentColor + '22', borderColor: accentColor + '55' },
+                            ]}
+                            onPress={() => setActivePeriod(p.label)}
+                            activeOpacity={0.7}
+                        >
+                            <Text style={[
+                                styles.periodText,
+                                isActive
+                                    ? { color: accentColor, fontWeight: '700' }
+                                    : { color: '#475569' },
+                            ]}>
+                                {p.label}
+                            </Text>
+                        </TouchableOpacity>
+                    );
+                })}
+            </View>
+
             <View style={styles.divider} />
         </View>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { paddingTop: 60, marginBottom: 0 },
-    header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', paddingHorizontal: 24, marginBottom: 4 },
-    labelMuted: { color: '#64748B', fontSize: 11, fontWeight: '600', letterSpacing: 1.2, marginBottom: 4 },
-    totalValue: { fontSize: 28, fontWeight: '800', color: '#F1F5F9', letterSpacing: -1.5 },
-    plPill: { borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, paddingVertical: 6, marginBottom: 6 },
-    plPillText: { fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
-    plRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, marginBottom: 14 },
-    plArrow: { fontSize: 13, marginRight: 5 },
-    plAbs: { fontSize: 18, fontWeight: '700', letterSpacing: -0.5 },
-    plLabel: { color: '#475569', fontSize: 14, fontWeight: '400' },
-    trendLabel: { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
+    container   : { paddingTop: 60, marginBottom: 0 },
+    header      : { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end', paddingHorizontal: 24, marginBottom: 4 },
+    labelMuted  : { color: '#64748B', fontSize: 11, fontWeight: '600', letterSpacing: 1.2, marginBottom: 4 },
+    totalValue  : { fontSize: 28, fontWeight: '800', color: '#F1F5F9', letterSpacing: -1.5 },
+    plPill      : { borderWidth: 1, borderRadius: 20, paddingHorizontal: 13, paddingVertical: 6, marginBottom: 6 },
+    plPillText  : { fontSize: 13, fontWeight: '700', letterSpacing: 0.2 },
+    plRow       : { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, marginBottom: 14 },
+    plArrow     : { fontSize: 13, marginRight: 5 },
+    plAbs       : { fontSize: 18, fontWeight: '700', letterSpacing: -0.5 },
+    trendLabel  : { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
     chartWrapper: { width: screenWidth, overflow: 'hidden' },
-    chart: { paddingRight: 0, marginLeft: -16, marginBottom: -20 },
-    divider: { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 20 },
+    chart       : { paddingRight: 0, marginLeft: -16, marginBottom: -20 },
+
+    // ── Period selector
+    periodRow   : {
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        paddingHorizontal: 20,
+        paddingTop: 16,
+        paddingBottom: 4,
+        gap: 6,
+    },
+    periodBtn   : {
+        flex: 1,
+        alignItems: 'center',
+        paddingVertical: 7,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: 'transparent',
+    },
+    periodText  : { fontSize: 13, letterSpacing: 0.3 },
+
+    divider     : { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 16 },
 });

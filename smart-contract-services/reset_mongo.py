@@ -39,19 +39,21 @@ leaves = []
 
 print("🚀 Initializing 256 slots (Strict 3 Fields Rule, Modulo 32 Pre-allocation)...")
 for acc_id in range(256):
-    if acc_id < 32:
-        # Pools: have money and a secure random salt hidden inside the encrypted state
-        r_salt = str(secrets.randbits(128))
-        comm = get_commitment(acc_id, pool_balance, r_salt, 0)
-        state = {"token_id": acc_id, "balance": pool_balance, "salt": r_salt, "nonce": 0}
-        enc_state = ecies.encrypt(pool_public_key.replace("0x", ""), json.dumps(state).encode('utf-8')).hex()
-    else:
-        # User Slots: mathematically pre-allocated based on ID (acc_id % 32)
-        t_id = acc_id % 32
-        comm = get_commitment(t_id, "0", "0", 0)
-        enc_state = ""
+    # Generăm o sare random de 128 biți pentru FIECARE slot
+    r_salt = str(secrets.randbits(128))
 
-    # STRICT RULE APPLIED: ONLY 3 FIELDS IN MONGO!
+    # Determinăm token_id-ul pe baza slotului (Modulo 32)
+    t_id = acc_id if acc_id < 32 else (acc_id % 32)
+    bal = pool_balance if acc_id < 32 else "0"
+
+    # Calculăm amprenta ZK
+    comm = get_commitment(t_id, bal, r_salt, 0)
+
+    # Creăm statul și îl CRIPTĂM cu cheia Pool-ului (Serverului)
+    state = {"token_id": t_id, "balance": bal, "salt": r_salt, "nonce": 0}
+    enc_state = ecies.encrypt(pool_public_key.replace("0x", ""), json.dumps(state).encode('utf-8')).hex()
+
+    # Salvăm respectând regula celor 3 câmpuri
     db.accounts.insert_one({
         "account_id": acc_id,
         "commitment": comm,

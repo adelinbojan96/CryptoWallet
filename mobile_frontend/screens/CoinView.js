@@ -8,7 +8,7 @@ import { LineChart } from 'react-native-chart-kit';
 import { AuthContext } from '../components/AccountDetails';
 import { useWalletBalances } from '../assets/hooks/useWalletBalances';
 import { useCryptoTradeManager } from '../assets/hooks/useCryptoTradeManager';
-
+import { useCostBasis } from '../assets/hooks/useCostBasis';
 const screenWidth = Dimensions.get('window').width;
 
 function downsample(arr, target = 80) {
@@ -26,7 +26,7 @@ export default function CoinView({ route }) {
     const { user } = useContext(AuthContext);
     const { allAssets, usdAsset, refreshBalances } = useWalletBalances(user);
     const targetCrypto = allAssets.find(a => a.token_id === coin.token_id);
-
+    const { recordTransaction } = useCostBasis();
     const [isUsdToCoin, setIsUsdToCoin] = useState(true);
     const [topAmount, setTopAmount]     = useState('');
     const [bottomAmount, setBottomAmount] = useState('');
@@ -52,7 +52,7 @@ export default function CoinView({ route }) {
 
         const pinned = [...safe];
         pinned[pinned.length - 1] = currentPrice || pinned[pinned.length - 1];
-
+  
         const sampled = downsample(pinned, 80);
 
         const min = Math.min(...sampled);
@@ -148,14 +148,27 @@ export default function CoinView({ route }) {
     const onConfirmTrade = () => {
         const parsedTop    = parseFloat(topAmount    || '0');
         const parsedBottom = parseFloat(bottomAmount || '0');
+        
         if (isUsdToCoin && parsedTop > (usdAsset?.balance || 0)) {
             Alert.alert('Error', 'Insufficient USD balance.'); setConfirmModalVisible(false); return;
         }
         if (!isUsdToCoin && parsedBottom > (targetCrypto?.balance || 0)) {
             Alert.alert('Error', `Insufficient ${coinSymbol} balance.`); setConfirmModalVisible(false); return;
         }
+        
         setConfirmModalVisible(false);
-        executeTrade().then(() => { setTopAmount(''); setBottomAmount(''); });
+        
+        executeTrade().then(async () => { 
+            try {
+                const type = isUsdToCoin ? 'BUY' : 'SELL';
+                await recordTransaction(coinSymbol, parsedBottom, currentPrice, type);
+            } catch (e) {
+                console.log("Failed to save cost basis:", e);
+            }
+
+            setTopAmount(''); 
+            setBottomAmount(''); 
+        });
     };
 
     const spin = rotateAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '180deg'] });

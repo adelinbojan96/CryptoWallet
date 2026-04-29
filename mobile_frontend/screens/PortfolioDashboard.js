@@ -16,7 +16,10 @@ export default function PortfolioDashboard() {
     const { handleScroll } = useScrollHandler();
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const walletData = useWalletBalances(user);
-    const { allAssets, totalUsdValue, isLoading, refreshBalances } = walletData;
+    const { allAssets: rawAssets, isLoading, refreshBalances } = walletData;
+    const allAssets = (rawAssets ?? []).filter(a => a.symbol?.toUpperCase() !== 'USD');
+    const totalUsdValue = allAssets.reduce((sum, a) => sum + (a.usd_value || 0), 0);
+    const cryptoOnlyData = { ...walletData, allAssets, totalUsdValue };
 
     useEffect(() => {
         if (isFocused) {
@@ -52,8 +55,8 @@ export default function PortfolioDashboard() {
                 showsVerticalScrollIndicator={false}
             >
                 <Animated.View style={{ opacity: fadeAnim }}>
-                    <ValueCard data={walletData} />
-                    <StatsBar data={walletData} />
+                    <ValueCard data={cryptoOnlyData} />
+                    <StatsBar data={cryptoOnlyData} />
                 </Animated.View>
                 
                 <AssetsList data={allAssets} />

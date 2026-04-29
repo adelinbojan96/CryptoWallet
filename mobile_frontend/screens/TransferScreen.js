@@ -22,6 +22,7 @@ import { useContacts } from '../assets/hooks/useContacts';
 import { useContactSearch } from '../assets/hooks/useContactSearch';
 import { useAvatars } from '../assets/hooks/useAvatars';
 import { useLivePrices } from '../assets/hooks/useLivePrices';
+import { useCostBasis } from '../assets/hooks/useCostBasis';
 
 export default function TransferScreen({ route }) {
     const navigation = useNavigation();
@@ -29,8 +30,9 @@ export default function TransferScreen({ route }) {
     const { allAssets, isLoading: isLoadingAssets } = useWalletBalances(user);
     const { contacts } = useContacts(); 
     const { avatars } = useAvatars();
-    
+    const { recordTransaction } = useCostBasis();
     const livePricesMap = useLivePrices('ALL');
+
     const assetsWithImages = (allAssets || []).map(asset => {
         const liveCoin = Object.values(livePricesMap).find(
             c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
@@ -200,6 +202,14 @@ export default function TransferScreen({ route }) {
 
             if (response.ok) {
                 Alert.alert("Transfer Initiated", "Encrypted notification sent to recipient. Waiting for them to claim.");
+                try {
+                    const currentPriceForTx = Object.values(livePricesMap).find(
+                        c => c.symbol?.toLowerCase() === selectedAsset?.symbol?.toLowerCase()
+                    )?.current_price || 0;
+                    await recordTransaction(selectedAsset.symbol, parsedAmount, currentPriceForTx, 'TRANSFER');
+                } catch(e) {
+                    console.log("Failed to update cost basis for transfer:", e);
+                }
 
                 setRecipientAddress("");
                 setAmount("");
