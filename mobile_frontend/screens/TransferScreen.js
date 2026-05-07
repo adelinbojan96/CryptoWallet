@@ -151,7 +151,7 @@ export default function TransferScreen({ route }) {
     };
 
     const handleConfirmTransfer = async () => {
-        setIsGeneratingProof(true);
+        setIsGeneratingProof(true); 
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
 
@@ -175,21 +175,36 @@ export default function TransferScreen({ route }) {
             }
 
             const userData = await userReq.json();
-            if(!userData) {
+            if(!userData || !userData.public_key) {
                 Alert.alert("Error", "Recipient has not set up their account to receive transfers.");
                 setIsGeneratingProof(false);
                 return;
             }
+
             const payloadToEncrypt = JSON.stringify({
-                amount: weiAmount, symbol: selectedAsset.symbol, token_id: selectedAsset.token_id,
-                sender_pub_key: user.public_key || user.publicKey, sender_balance: selectedAsset.raw_balance || "0",
-                sender_salt: selectedAsset.salt || "0", sender_nonce: selectedAsset.nonce || 0,
+                amount: weiAmount, 
+                symbol: selectedAsset.symbol, 
+                token_id: selectedAsset.token_id,
+                sender_account_id: selectedAsset.account_id,
+                sender_pub_key: user.public_key || user.publicKey, 
+                sender_balance: selectedAsset.raw_balance || "0",
+                sender_salt: selectedAsset.salt || "0", 
+                sender_nonce: selectedAsset.nonce || 0,
             });
+
             const encryptedVault = await WalletService.encryptDataForAddress(payloadToEncrypt, userData.public_key);
+            const { privateKey } = await WalletService.getOrCreateWallet();
+            const wallet = new ethers.Wallet(privateKey);
+            const signed_message = `ZK_TRANSFER:${Date.now()}`;
+            const signature = await wallet.signMessage(signed_message);
 
             const payload = {
-                recipient_address: recipientAddress, encrypted_payload: encryptedVault,
-                token_id: selectedAsset.token_id, sender_public_key: user.public_key || user.publicKey,
+                recipient_address: recipientAddress, 
+                encrypted_payload: encryptedVault,
+                token_id: selectedAsset.token_id, 
+                sender_public_key: user.public_key || user.publicKey,
+                signed_message: signed_message, 
+                signature: signature            
             };
 
             const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/initiate/`, {
@@ -215,7 +230,6 @@ export default function TransferScreen({ route }) {
                 setAmount("");
                 setIsMax(false);
                 setIsVerified(false);
-                DeviceEventEmitter.emit('REFRESH_BALANCES');
             } else {
                 Alert.alert("Transfer Failed", data.message || "Could not initiate the transaction.");
             }
@@ -503,7 +517,6 @@ const styles = StyleSheet.create({
     safeArea:      { flex: 1, backgroundColor: '#0F1B2D' },
     container:     { flex: 1 },
     scrollContent: { flexGrow: 1, paddingHorizontal: 20, paddingTop: 16, paddingBottom: 20 },
-
     topSearchRow: { 
         flexDirection: 'row', 
         alignItems: 'flex-start', 
@@ -532,14 +545,7 @@ const styles = StyleSheet.create({
     topSearchInput: { flex: 1, color: 'white', fontSize: 14, height: '100%' },
     clearSearchBtn: { padding: 10, paddingRight: 14 },
 
-    searchDropdown: { 
-        position: 'absolute', 
-        top: 46, 
-        left: 0, 
-        right: 0, 
-        backgroundColor: 'rgba(18, 30, 52, 0.95)', 
-        borderWidth: 1, 
-        borderColor: 'rgba(42, 59, 85, 0.9)', 
+    searchDropdown: { position: 'absolute', top: 46, left: 0, right: 0, backgroundColor: 'rgba(18, 30, 52, 0.95)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.9)', 
         borderTopWidth: 0, 
         borderBottomLeftRadius: 14, 
         borderBottomRightRadius: 14, 
@@ -554,7 +560,6 @@ const styles = StyleSheet.create({
     resultName: { color: 'white', fontSize: 14, fontWeight: 'bold' },
     resultAddress: { color: '#8A95A7', fontSize: 11, marginTop: 2, fontFamily: 'monospace' },
     noResultText: { color: '#8A95A7', textAlign: 'center', marginTop: 20, marginBottom: 10, fontSize: 13 },
-
     qrButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, height: 46, borderRadius: 14, backgroundColor: 'rgba(200, 230, 46, 0.1)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.2)', width: 90 },
     qrLabel: { color: '#C8E62E', fontSize: 14, fontWeight: '600' },
     section: { marginBottom: 22 },
@@ -564,7 +569,6 @@ const styles = StyleSheet.create({
     textInput: { backgroundColor: 'rgba(26, 41, 66, 0.35)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.35)', borderRadius: 12, color: 'white', padding: 14, paddingRight: 80, fontSize: 14 },
     inputActions: { position: 'absolute', right: 8, flexDirection: 'row', alignItems: 'center', gap: 6 },
     actionPill: { backgroundColor: 'rgba(200, 230, 46, 0.12)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.3)', padding: 8, borderRadius: 9 },
-
     contactsScroll:        { paddingBottom: 10, paddingRight: 20 },
     contactItemWrapper:    { position: 'relative', marginRight: 16 },
     contactItem:           { alignItems: 'center', width: 64 },
@@ -572,16 +576,13 @@ const styles = StyleSheet.create({
     contactAvatarImage: { width: '100%', height: '100%', resizeMode: 'cover' },
     contactAvatarTextLarge: { color: 'white', fontSize: 18, fontWeight: 'bold' },
     contactAvatarText:  { color: '#8A95A7', fontSize: 11, textAlign: 'center', width: '100%' },
-
     noContactsContainer: { backgroundColor: 'rgba(26, 41, 66, 0.35)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.35)', borderRadius: 12, padding: 16, alignItems: 'center', justifyContent: 'center' },
     noContactsText: { color: '#8A95A7', fontSize: 13, fontStyle: 'italic' },
     assetSelector: { backgroundColor: 'rgba(26, 41, 66, 0.35)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.35)', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
     assetSelectorLeft:   { flexDirection: 'row', alignItems: 'center', gap: 14 },
-    
     assetIconLarge:      { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', overflow: 'hidden', backgroundColor: 'transparent' },
     coinImageFull:       { width: '100%', height: '100%', resizeMode: 'contain' },
     assetIconTextLarge:  { color: '#C8E62E', fontSize: 24, fontWeight: 'bold' },
-    
     assetSelectorSymbol: { color: 'white', fontSize: 15, fontWeight: '600' },
     assetSelectorBalance:{ color: '#9ca3af', fontSize: 12, marginTop: 3 },
     amountInput: { backgroundColor: 'rgba(26, 41, 66, 0.35)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.35)', borderRadius: 12, color: 'white', padding: 20, paddingRight: 72, fontSize: 22, fontWeight: '600' },
@@ -594,11 +595,9 @@ const styles = StyleSheet.create({
     loadingRow:               { flexDirection: 'row', alignItems: 'center', gap: 10 },
     submitButtonText:         { color: '#0F1B2D', fontSize: 15, fontWeight: '700' },
     submitButtonTextDisabled: { color: '#8A95A7' },
-    
     emptyContainer: { alignItems: 'center', justifyContent: 'center', padding: 27, backgroundColor: '#1A2942', borderRadius: 20, borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', width: '100%' },
     emptyTitle: { color: 'white', fontSize: 17, fontWeight: 'bold', marginBottom: 7 },
     emptySub:   { color: '#8A95A7', fontSize: 12, textAlign: 'center', lineHeight: 17 },
-
     loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 9999, elevation: 10 },
     loadingGif:  { width: 150, height: 150 },
     loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },

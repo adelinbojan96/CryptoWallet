@@ -1,8 +1,36 @@
 import * as SecureStore from "expo-secure-store";
-import { StyleSheet, View, Text, TouchableOpacity, TextInput, Image, Keyboard, TouchableWithoutFeedback, Modal, LogBox } from "react-native";
+import { 
+    StyleSheet, 
+    View, 
+    Text, 
+    TouchableOpacity, 
+    TextInput, 
+    Image, 
+    Keyboard, 
+    TouchableWithoutFeedback, 
+    Modal, 
+    LogBox, 
+    Dimensions, 
+    PixelRatio, 
+    Platform 
+} from "react-native";
 import { useState, useContext } from "react";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
+
+// Helperi pentru Responsivitate
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+const widthBaseScale = SCREEN_WIDTH / 375;
+const heightBaseScale = SCREEN_HEIGHT / 812;
+
+function normalize(size, based = 'width') {
+    const newSize = (based === 'height') ? size * heightBaseScale : size * widthBaseScale;
+    return Math.round(PixelRatio.roundToNearestPixel(newSize));
+}
+
+const wp = (percent) => (percent * SCREEN_WIDTH) / 100;
+const hp = (percent) => (percent * SCREEN_HEIGHT) / 100;
 
 LogBox.ignoreLogs([
     "Codegen didn't run",
@@ -28,7 +56,6 @@ export default function Login({ navigation }) {
 
         try {
             const payload = { username, password, expo_push_token: "" };
-
             const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/login/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -104,15 +131,32 @@ export default function Login({ navigation }) {
         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
             <View style={styles.container}>
                 <Image source={require("../assets/background.png")} style={styles.topRightWave} />
+                
                 <View style={styles.welcomeView}>
                     <View style={styles.titleContainer}>
                         <Text style={styles.title}>Log  into</Text>
                         <Text style={styles.title}>your  account</Text>
                     </View>
                 </View>
+
                 <View style={styles.middleContainer}>
-                    <TextInput style={styles.input} placeholder="Enter username" placeholderTextColor="#4A6A8A" value={username} onChangeText={setUsername} autoCapitalize="none" />
-                    <TextInput style={[styles.input, { marginTop: 30 }]} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
+                    <TextInput 
+                        style={styles.input} 
+                        placeholder="Enter username" 
+                        placeholderTextColor="#4A6A8A" 
+                        value={username} 
+                        onChangeText={setUsername} 
+                        autoCapitalize="none" 
+                    />
+                    <TextInput 
+                        style={[styles.input, { marginTop: hp(3.5) }]} 
+                        placeholder="Enter password" 
+                        placeholderTextColor="#4A6A8A" 
+                        value={password} 
+                        onChangeText={setPassword} 
+                        secureTextEntry={true} 
+                        autoCapitalize="none" 
+                    />
                 </View>
 
                 <View style={styles.loginView}>
@@ -133,7 +177,7 @@ export default function Login({ navigation }) {
                     <TouchableOpacity onPress={() => {navigation.navigate('Register')}}>
                         <Text style={styles.registerText}>
                             <Text style={styles.highlightText}>Register here</Text>
-                            {' '}if you do not have an account.
+                            {'\n'}if you do not have an account.
                         </Text>
                     </TouchableOpacity>
                 </View>
@@ -145,7 +189,15 @@ export default function Login({ navigation }) {
                             <Text style={styles.modalText}>
                                 We couldn't find the private key on this device. To access your ZK-Rollup funds, please paste your backup private key below.
                             </Text>
-                            <TextInput style={styles.keyInput} placeholder="0x..." placeholderTextColor="#4A6A8A" value={importedPrivateKey} onChangeText={setImportedPrivateKey} autoCapitalize="none" multiline={true} />
+                            <TextInput 
+                                style={styles.keyInput} 
+                                placeholder="0x..." 
+                                placeholderTextColor="#4A6A8A" 
+                                value={importedPrivateKey} 
+                                onChangeText={setImportedPrivateKey} 
+                                autoCapitalize="none" 
+                                multiline={true} 
+                            />
                             <View style={styles.modalButtons}>
                                 <TouchableOpacity style={[styles.modalBtn, styles.modalBtnNo]} onPress={() => { setShowImportModal(false); setImportedPrivateKey(''); setTempUserData(null); }}>
                                     <Text style={styles.modalBtnTextWhite}>CANCEL</Text>
@@ -157,6 +209,7 @@ export default function Login({ navigation }) {
                         </View>
                     </View>
                 </Modal>
+
                 {isLoading && (
                     <View style={styles.loadingContainer}>
                         <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
@@ -170,37 +223,207 @@ export default function Login({ navigation }) {
 }
 
 const styles = StyleSheet.create({
-    container: { backgroundColor: '#0F1B2D', flex: 1 },
-    topRightWave: { position: 'absolute', top: 0, right: 0, width: '100%', height: 550, resizeMode: 'cover', tintColor: '#C8E62E', zIndex: 0 },
-    welcomeView: { alignSelf: 'flex-start', paddingTop: 60, paddingLeft: 20 },
-    loginView: { alignItems: 'center', marginTop: 60 },
-    googleLoginView: { alignItems: 'center', marginTop: 25 },
-    registerView: { alignItems: 'center', marginTop: 25 },
-    title: { fontSize: 32, fontWeight: 'bold', color: '#0F1B2D', fontFamily: 'Farah', marginTop: 16 },
-    highlightText: { color: '#C8E62E', fontWeight: 'bold' },
-    titleContainer: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 2, elevation: 10 },
-    loginButton: { width: 200, height: 50, backgroundColor: '#C8E62E', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#C8E62E', shadowOffset: { width: 0, height: 0 }, shadowOpacity: 0.8, shadowRadius: 3, elevation: 10 },
-    googleButton: { width: 200, height: 50, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 },
-    middleContainer: { marginTop: 180, alignItems: 'center' },
-    input: { width: '75%', height: 50, backgroundColor: '#FFFFFF', borderRadius: 10, color: '#0F1B2D', fontSize: 14, fontFamily: 'monospace', paddingHorizontal: 20, elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84 },
-    ethereumIcon: { width: 30, height: 30, marginRight: 10 },
-    googleIcon: { width: 20, height: 20, marginRight: 10 },
-    registerText: { color: 'rgba(255,255,255,0.7)', fontSize: 12, fontFamily: 'monospace' },
-    buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
-    googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
-    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { width: '85%', backgroundColor: '#0F1B2D', borderRadius: 20, padding: 25, alignItems: 'center', elevation: 20, borderColor: '#C8E62E', borderWidth: 0.5, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.5, shadowRadius: 10 },
-    modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#e74c3c', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1, textAlign: 'center' },
-    modalText: { fontSize: 13, color: '#ece5e5', textAlign: 'center', lineHeight: 22, marginBottom: 20, fontFamily: 'monospace' },
-    keyInput: { width: '100%', minHeight: 60, backgroundColor: '#1A2942', borderRadius: 10, color: '#C8E62E', fontSize: 12, fontFamily: 'monospace', paddingHorizontal: 15, paddingVertical: 15, marginBottom: 20, borderWidth: 1, borderColor: '#2A3B55', textAlignVertical: 'top' },
-    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15 },
-    modalBtn: { flex: 1, paddingVertical: 15, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
+    container: { 
+        backgroundColor: '#0F1B2D', 
+        flex: 1 
+    },
+    topRightWave: { 
+        position: 'absolute', 
+        top: 0, 
+        right: 0, 
+        width: wp(100), 
+        height: hp(65), 
+        resizeMode: 'cover', 
+        tintColor: '#C8E62E', 
+        zIndex: 0 
+    },
+    welcomeView: { 
+        alignSelf: 'flex-start', 
+        paddingTop: hp(8), 
+        paddingLeft: wp(5) 
+    },
+    title: { 
+        fontSize: Platform.select({ ios: normalize(34), android: normalize(22) }), 
+        fontWeight: 'bold', 
+        color: '#0F1B2D', 
+        fontFamily: Platform.OS === 'ios' ? 'Farah' : 'sans-serif-medium', 
+        marginTop: hp(1) 
+    },
+    highlightText: { 
+        color: '#C8E62E', 
+        fontWeight: 'bold',
+        textAlign: 'center', 
+    },
+    titleContainer: { 
+        paddingHorizontal: wp(2), 
+        paddingVertical: hp(1) 
+    },
+    middleContainer: { 
+        marginTop: hp(24), 
+        alignItems: 'center' 
+    },
+    input: { 
+        width: wp(80), 
+        height: normalize(50, 'height'), 
+        backgroundColor: '#FFFFFF', 
+        borderRadius: 10, 
+        color: '#0F1B2D', 
+        fontSize: normalize(14), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        paddingHorizontal: wp(5),
+        ...Platform.select({
+            ios: {
+                shadowColor: '#000',
+                shadowOffset: { width: 0, height: 2 },
+                shadowOpacity: 0.25,
+                shadowRadius: 3.84,
+            },
+            android: {
+                elevation: 5,
+            },
+        }),
+    },
+    loginView: { 
+        alignItems: 'center', 
+        marginTop: hp(6) 
+    },
+    loginButton: { 
+        width: wp(60), 
+        height: normalize(50, 'height'), 
+        backgroundColor: '#C8E62E', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        flexDirection: 'row', 
+        borderRadius: 15,
+        elevation: 10,
+        shadowColor: '#C8E62E',
+        shadowOffset: { width: 0, height: 0 },
+        shadowOpacity: 0.8,
+        shadowRadius: 3,
+    },
+    googleLoginView: { 
+        alignItems: 'center', 
+        marginTop: hp(3) 
+    },
+    googleButton: { 
+        width: wp(60), 
+        height: normalize(50, 'height'), 
+        backgroundColor: '#FFFFFF', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        flexDirection: 'row', 
+        borderRadius: 15,
+        elevation: 5,
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3.84,
+    },
+    ethereumIcon: { 
+        // Android Smaller: normalize(20), iOS: normalize(25)
+        width: Platform.select({ ios: normalize(25), android: normalize(20) }), 
+        height: Platform.select({ ios: normalize(25), android: normalize(20) }), 
+        marginRight: 10 
+    },
+    googleIcon: { 
+        // Android Smaller: normalize(14), iOS: normalize(18)
+        width: Platform.select({ ios: normalize(18), android: normalize(14) }), 
+        height: Platform.select({ ios: normalize(18), android: normalize(14) }), 
+        marginRight: 10 
+    },
+    registerView: { 
+        alignItems: 'center', 
+        marginTop: hp(3) 
+    },
+    registerText: { 
+        color: 'rgba(255,255,255,0.7)', 
+        // iOS Bigger
+        fontSize: Platform.select({ ios: normalize(13), android: normalize(11) }), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' 
+    },
+    buttonText: { 
+        color: '#0F1B2D', 
+        fontWeight: '900', 
+        fontSize: Platform.select({ ios: normalize(12), android: normalize(9) }), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        letterSpacing: 1 
+    },
+    googleButtonText: { 
+        color: '#0F1B2D', 
+        fontWeight: '900', 
+        // iOS Bigger
+        fontSize: Platform.select({ ios: normalize(12), android: normalize(9) }), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        letterSpacing: 1 
+    },
+    modalOverlay: { 
+        flex: 1, 
+        backgroundColor: 'rgba(0,0,0,0.85)', 
+        justifyContent: 'center', 
+        alignItems: 'center' 
+    },
+    modalContent: { 
+        width: wp(85), 
+        backgroundColor: '#0F1B2D', 
+        borderRadius: 20, 
+        padding: wp(6), 
+        alignItems: 'center', 
+        borderColor: '#C8E62E', 
+        borderWidth: 0.5 
+    },
+    modalTitle: { 
+        fontSize: normalize(18), 
+        fontWeight: 'bold', 
+        color: '#e74c3c', 
+        marginBottom: hp(2), 
+        textAlign: 'center' 
+    },
+    modalText: { 
+        fontSize: normalize(12), 
+        color: '#ece5e5', 
+        textAlign: 'center', 
+        lineHeight: normalize(20), 
+        marginBottom: hp(3) 
+    },
+    keyInput: { 
+        width: '100%', 
+        minHeight: hp(10), 
+        backgroundColor: '#1A2942', 
+        borderRadius: 10, 
+        color: '#C8E62E', 
+        fontSize: normalize(12), 
+        padding: 15, 
+        marginBottom: hp(2), 
+        textAlignVertical: 'top' 
+    },
+    modalButtons: { 
+        flexDirection: 'row', 
+        justifyContent: 'space-between', 
+        width: '100%' 
+    },
+    modalBtn: { 
+        flex: 0.48, 
+        height: normalize(45, 'height'), 
+        borderRadius: 12, 
+        alignItems: 'center', 
+        justifyContent: 'center' 
+    },
     modalBtnNo: { backgroundColor: '#3A4A5A' },
     modalBtnYes: { backgroundColor: '#C8E62E' },
-    modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: 14, fontFamily: 'monospace', letterSpacing: 1 },
-    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: 14, fontFamily: 'monospace', letterSpacing: 1 },
-    loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 999 },
-    loadingGif: { width: 150, height: 150 },
-    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
-    subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: 'monospace' }
+    modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: normalize(13) },
+    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: normalize(13) },
+    loadingContainer: { 
+        position: 'absolute', 
+        top: 0, 
+        left: 0, 
+        right: 0, 
+        bottom: 0, 
+        backgroundColor: 'rgba(15, 27, 45, 0.95)', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        zIndex: 999 
+    },
+    loadingGif: { width: wp(40), height: wp(40) },
+    loadingText: { marginTop: hp(2), color: '#C8E62E', fontSize: normalize(16), fontWeight: 'bold' },
+    subText: { color: '#ece5e5', fontSize: normalize(11), marginTop: hp(1) }
 });

@@ -28,7 +28,6 @@ export function useNotificationManager(user) {
             const saved = await AsyncStorage.getItem(`notifications_${user.id}`);
             if (saved) {
                 const parsed = JSON.parse(saved);
-                //console.log("DEBUG: Notifications loaded from Storage:", parsed.length);
                 setNotifications(parsed);
                 setHasUnread(parsed.some(n => !n.read));
             }
@@ -141,12 +140,71 @@ export function useNotificationManager(user) {
             const senderSalt = selectedTransfer.decrypted_payload?.sender_salt || selectedTransfer.raw_pending_tx?.sender_salt || "0";
             const senderNonce = selectedTransfer.decrypted_payload?.sender_nonce ?? selectedTransfer.raw_pending_tx?.sender_nonce ?? 0;
 
+            const sAccountId = selectedTransfer.decrypted_payload?.sender_account_id ?? ((sId * 32) + tId);
+            
+            let rBal = "0", rSalt = "0", rNonce = 0;
+            let rAccountId = null; 
+
+            try {
+                const rawCache = await AsyncStorage.getItem('@smart_hash_map');
+                if (rawCache) {
+                    const smartCache = JSON.parse(rawCache);
+
+                    for (const accId in smartCache) {
+                        const numericAccId = parseInt(accId, 10);
+
+                        if (numericAccId === sAccountId) continue;
+
+                        const slot = smartCache[accId];
+
+                        if (slot.decrypted_data && slot.decrypted_data !== "NOT_MINE") {
+                            const dec = slot.decrypted_data;
+                            const slotTokenId = parseInt(dec.token_id || 0); 
+                            
+                            if (slotTokenId === tId) {
+                                rAccountId = numericAccId;
+                                rBal = dec.balance || "0";
+                                rSalt = dec.salt || "0";
+                                rNonce = parseInt(dec.nonce || 0);
+                                console.log(`[ZKP DEBUG] 🎉 GĂSIT LOCAL PENTRU ACEST TOKEN! Recv Acc: ${rAccountId}, Bal: ${rBal}, Salt: ${rSalt}`);
+                                break; 
+                            }
+                        }
+                    }
+                }
+            } catch (err) {
+                console.log("[ZKP DEBUG] Eroare la citirea cache-ului local:", err);
+            }
+
+            if (rAccountId === null) {
+                console.log(`[ZKP DEBUG] Nu ai acest token. Cerem un slot pre-inițializat pentru token_id=${tId} de la server...`);
+                
+                const poolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tId}`);
+                if (!poolResp.ok) throw new Error("Eroare de rețea la obținerea slotului de pool.");
+                
+                const poolData = await poolResp.json();
+                
+                if (poolData.status !== "success" || poolData.first_empty_id === null) {
+                    throw new Error(poolData.message || "Serverul nu mai are sloturi goale pregătite pentru această monedă!");
+                }
+                
+                rAccountId = parseInt(poolData.first_empty_id, 10);
+                rBal = "0";
+                rSalt = poolData.first_empty_salt || "0";
+                rNonce = 0;
+                
+                console.log(`[ZKP DEBUG] 🆕 Primit slot pre-inițializat de la server: Acc ${rAccountId}, Salt: ${rSalt}`);
+            }
+
+            console.log(`[ZKP DEBUG] Sender Acc: ${sAccountId}, Receiver Acc: ${rAccountId}`);
+            console.log(`[ZKP DEBUG] Math check: SenderBal(${senderBalance}) - Amount(${amountWei}) = ${BigInt(senderBalance) - BigInt(amountWei)}`);
+            
             const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
-                    sender_account_id: (sId * 32) + tId,
-                    receiver_account_id: (rId * 32) + tId,
+                    sender_account_id: sAccountId,
+                    receiver_account_id: rAccountId,
                     amount: amountWei,
                     token_id: tId,
                     sender_balance: senderBalance,
@@ -155,37 +213,6 @@ export function useNotificationManager(user) {
                 })
             });
             const proofs = await proofResp.json();
-        
-            let rBal = "0", rSalt = "0", rNonce = 0;
-
-            if (tId === 0) {
-                const bResp = await fetch(`${GATEWAY_URL}/wallet/balance/${user.id}/`);
-                if (bResp.ok) {
-                    const bData = await bResp.json();
-                    if (bData?.encrypted_usd_state && bData.encrypted_usd_state.length > 10) {
-                        const decStr = await WalletService.decryptL1Data(bData.encrypted_usd_state);
-                        const state = JSON.parse(decStr);
-                        rBal = state.balance || "0";
-                        rSalt = state.salt || "0";
-                        rNonce = parseInt(state.nonce || 0);
-                    }
-                }
-            } else {
-                const cResp = await fetch(`${GATEWAY_URL}/currencies/${user.id}/`);
-                if (cResp.ok) {
-                    const cData = await cResp.json();
-                    if (cData.status === "success") {
-                        const asset = cData.assets.find(a => a.token_id === tId);
-                        if (asset && asset.encrypted_state && asset.encrypted_state.length > 10) {
-                            const decStr = await WalletService.decryptL1Data(asset.encrypted_state);
-                            const state = JSON.parse(decStr);
-                            rBal = state.balance || "0";
-                            rSalt = state.salt || "0";
-                            rNonce = parseInt(state.nonce || 0);
-                        }
-                    }
-                }
-            }
 
             const zkpReq = await fetch(FASTAPI_URL, {
                 method: 'POST',
@@ -217,28 +244,47 @@ export function useNotificationManager(user) {
             if (!myPubKey) throw new Error("Lipseste cheia publica din profil.");
 
             const encSender = await WalletService.encryptDataForAddress(
-                JSON.stringify({ balance: newSenderBalance, salt: senderSalt, nonce: parseInt(senderNonce) + 1 }),
+                JSON.stringify({ 
+                    token_id: tId,
+                    balance: newSenderBalance, 
+                    salt: senderSalt, 
+                    nonce: parseInt(senderNonce) + 1 
+                }),
                 senderPubKey
             );
 
             const encReceiver = await WalletService.encryptDataForAddress(
-                JSON.stringify({ balance: newReceiverBalance, salt: rSalt, nonce: rNonce + 1 }),
+                JSON.stringify({ 
+                    token_id: tId,
+                    balance: newReceiverBalance, 
+                    salt: rSalt, 
+                    nonce: rNonce + 1 
+                }),
                 myPubKey
             );
+
+            const { privateKey } = await WalletService.getOrCreateWallet();
+            const wallet = new ethers.Wallet(privateKey);
+            const signed_message = `ZK_ACCEPT_P2P:${Date.now()}`;
+            const signature = await wallet.signMessage(signed_message);
+            const claimed_address = wallet.address;
 
             const response = await fetch(`${GATEWAY_URL}/trade/accept/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
                 body: JSON.stringify({
-                    sender_account_id: (sId * 32) + tId,
-                    receiver_account_id: (rId * 32) + tId,
+                    sender_account_id: sAccountId,
+                    receiver_account_id: rAccountId,
                     pending_id: selectedTransfer.pending_id,
                     proof: zkpRes.proof,
                     publicSignals: zkpRes.publicSignals,
                     new_s_comm: zkpRes.new_s_comm,
                     new_r_comm: zkpRes.new_r_comm,
                     enc_sender: encSender,
-                    enc_receiver: encReceiver
+                    enc_receiver: encReceiver,
+                    signed_message: signed_message,
+                    signature: signature,
+                    wallet_address: claimed_address
                 })
             });
 
@@ -260,5 +306,6 @@ export function useNotificationManager(user) {
             return { success: false };
         }
     };
+    
     return { notifications, hasUnread, isProcessing, clearNotifications, markAsRead, executeClaim };
 }

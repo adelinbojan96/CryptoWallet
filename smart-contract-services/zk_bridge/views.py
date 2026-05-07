@@ -33,8 +33,8 @@ NEW_ROOT_IDX = 0
 S_COMM_IDX = 3
 R_COMM_IDX = 4
 NULLIFIER_IDX = 5
-TOKEN_ID_IDX = 6  # Ăsta e 6 de fapt!
-OLD_ROOT_IDX = 7  # Rădăcina se întoarce la locul ei!
+TOKEN_ID_IDX = 6
+OLD_ROOT_IDX = 7
 TIMEZONE_OFFSET_MS = 10800000
 
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
@@ -296,7 +296,10 @@ def accept_transfer(request):
                     return JsonResponse({"status": "error", "message": "Replay attack detected! Signature already used."}, status=403)
 
                 receiver_acc = db.accounts.find_one({"account_id": r_id})
-                if not receiver_acc or receiver_acc.get("wallet_address", "") != recovered_address.lower():
+                db_wallet = receiver_acc.get("wallet_address", "").lower()
+                is_empty_slot = (db_wallet == "" or db_wallet == "pool" or receiver_acc.get("user_id") == 0)
+
+                if not receiver_acc or (db_wallet != recovered_address.lower() and not is_empty_slot):
                     return JsonResponse({"status": "error", "message": "Only the true recipient can claim these funds!"}, status=403)
 
                 root_doc = db.merkle_tree.find_one()
@@ -311,7 +314,13 @@ def accept_transfer(request):
                 )
 
                 db.accounts.update_one({"account_id": int(zk_data["sender_account_id"])}, {"$set": {"commitment": str(zk_data["publicSignals"][S_COMM_IDX]), "encrypted_state": zk_data["enc_sender"]}})
-                db.accounts.update_one({"account_id": r_id}, {"$set": {"commitment": str(zk_data["publicSignals"][R_COMM_IDX]), "encrypted_state": zk_data["enc_receiver"]}})
+                db.accounts.update_one({"account_id": r_id}, {
+                    "$set": {
+                        "commitment": str(zk_data["publicSignals"][R_COMM_IDX]),
+                        "encrypted_state": zk_data["enc_receiver"],
+                        "wallet_address": recovered_address.lower()
+                    }
+                })
 
                 if "enc_pool" in zk_data:
                     pool_comm = str(zk_data["publicSignals"][7]) if len(zk_data["publicSignals"]) > 7 else "0"
@@ -373,7 +382,6 @@ def execute_zk_trade(request):
                     print(f"[GATEWAY-DEBUG] ❌ Signature expired!", flush=True)
                     return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
 
-                # --- VERIFICARE RĂDĂCINĂ (SINCRO) ---
                 root_doc = db.merkle_tree.find_one()
                 db_root = str(root_doc.get("root"))
                 proof_old_root = str(zk_data["publicSignals"][OLD_ROOT_IDX])
@@ -389,7 +397,6 @@ def execute_zk_trade(request):
 
                 print(f"[GATEWAY-DEBUG] 🚀 Sending to Blockchain...", flush=True)
                 
-                # Aici poate crăpa cu "Revert" de la contract!
                 tx_hash = submit_client_proof_to_blockchain(zk_data["proof"], zk_data["publicSignals"], zk_data["enc_sender"], zk_data["enc_receiver"])
                 
                 print(f"[GATEWAY-DEBUG] ✅ Blockchain Success! TX: {tx_hash}", flush=True)

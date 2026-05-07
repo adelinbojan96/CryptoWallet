@@ -52,7 +52,7 @@ export const WalletService = {
             }
             return JSON.parse(str);
         } catch (error) {
-            return { balance: "0", salt: "0", nonce: 0 };
+            return null; 
         }
     },
 

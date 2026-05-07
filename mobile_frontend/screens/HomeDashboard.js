@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState, useContext } from 'react';
-import { Animated, View, ActivityIndicator, DeviceEventEmitter, Modal, StyleSheet, Image, Text, Platform, TouchableOpacity, ScrollView, TouchableWithoutFeedback, Keyboard } from 'react-native';
+import { 
+    Animated, View, ActivityIndicator, DeviceEventEmitter, Modal, 
+    StyleSheet, Image, Text, Platform, TouchableOpacity, ScrollView, 
+    TouchableWithoutFeedback, Keyboard, Dimensions, PixelRatio 
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from "@react-navigation/native";
 
@@ -13,6 +17,19 @@ import { useScrollHandler } from "../assets/hooks/useHooksHandler";
 import { useNotificationManager } from '../assets/hooks/useNotificationManager';
 import { useQuickSearch } from '../assets/hooks/useQuickSearch';
 import { formatCompactNumber } from '../assets/util/Formatter';
+
+// Helperi pentru Responsivitate pe Android
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const widthBaseScale = SCREEN_WIDTH / 375;
+const heightBaseScale = SCREEN_HEIGHT / 812;
+
+function normalize(size, based = 'width') {
+    const newSize = (based === 'height') ? size * heightBaseScale : size * widthBaseScale;
+    return Math.round(PixelRatio.roundToNearestPixel(newSize));
+}
+
+const wp = (percent) => (percent * SCREEN_WIDTH) / 100;
+const hp = (percent) => (percent * SCREEN_HEIGHT) / 100;
 
 export default function HomeDashboard({ route }) {
     const navigation = useNavigation();
@@ -132,7 +149,7 @@ export default function HomeDashboard({ route }) {
                                                     <Image source={{ uri: item.image }} style={styles.resultImage} />
                                                 ) : (
                                                     <View style={[styles.resultImage, { backgroundColor: '#334155', justifyContent: 'center', alignItems: 'center' }]}>
-                                                        <Text style={{color: 'white', fontSize: 12, fontWeight: 'bold'}}>{item.symbol?.[0]?.toUpperCase()}</Text>
+                                                        <Text style={{color: 'white', fontSize: Platform.select({ ios: 12, android: normalize(8) }), fontWeight: 'bold'}}>{item.symbol?.[0]?.toUpperCase()}</Text>
                                                     </View>
                                                 )}
                                                 <View>
@@ -200,27 +217,27 @@ const styles = StyleSheet.create({
         alignItems: 'center',
     },
     loadingGif: {
-        width: 150,
-        height: 150
+        width: Platform.select({ ios: 150, android: wp(25) }), 
+        height: Platform.select({ ios: 150, android: wp(25) })
     },
     loadingText: {
-        marginTop: 20,
+        marginTop: Platform.select({ ios: 20, android: hp(1.5) }),
         color: '#C8E62E',
-        fontSize: 18,
+        fontSize: Platform.select({ ios: 18, android: normalize(12) }), 
         fontWeight: 'bold',
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace'
     },
     subText: {
         color: '#ece5e5',
-        fontSize: 12,
-        marginTop: 10,
+        fontSize: Platform.select({ ios: 12, android: normalize(8) }), 
+        marginTop: Platform.select({ ios: 10, android: hp(0.8) }),
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace'
     },
     searchDropdown: {
         position: 'absolute',
-        top: 50,
-        left: 24,
-        right: 120,
+        top: Platform.select({ ios: 50, android: hp(5.5) }),
+        left: Platform.select({ ios: 24, android: wp(6) }),
+        right: Platform.select({ ios: 120, android: wp(28) }),
         backgroundColor: 'rgba(18, 30, 52, 0.95)',
         borderWidth: 1,
         borderColor: 'rgba(42, 59, 85, 0.9)',
@@ -228,16 +245,16 @@ const styles = StyleSheet.create({
         borderBottomLeftRadius: 22.5,
         borderBottomRightRadius: 22.5,
         zIndex: 1000,
-        paddingHorizontal: 16,
+        paddingHorizontal: Platform.select({ ios: 16, android: wp(3) }),
         paddingBottom: 8, 
         paddingTop: 4, 
-        maxHeight: 300,
+        maxHeight: Platform.select({ ios: 300, android: hp(25) }),
     },
     searchResultItem: {
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'center',
-        paddingVertical: 14,
+        paddingVertical: Platform.select({ ios: 14, android: hp(1) }),
         borderBottomWidth: 1, 
         borderBottomColor: 'rgba(42, 59, 85, 0.3)',
     },
@@ -247,23 +264,23 @@ const styles = StyleSheet.create({
         gap: 12,
     },
     resultImage: {
-        width: 32,
-        height: 32,
+        width: Platform.select({ ios: 32, android: normalize(19) }), 
+        height: Platform.select({ ios: 32, android: normalize(19) }),
         borderRadius: 16,
     },
     resultName: {
         color: 'white',
-        fontSize: 14,
+        fontSize: Platform.select({ ios: 14, android: normalize(9) }), 
         fontWeight: 'bold',
     },
     resultSymbol: {
         color: '#8A95A7',
-        fontSize: 11,
+        fontSize: Platform.select({ ios: 11, android: normalize(8) }), 
         marginTop: 2,
     },
     resultPrice: {
         color: '#C8E62E',
-        fontSize: 14,
+        fontSize: Platform.select({ ios: 14, android: normalize(7) }), 
         fontWeight: '600',
     },
     noResultText: {
@@ -271,6 +288,6 @@ const styles = StyleSheet.create({
         textAlign: 'center',
         marginTop: 20,
         marginBottom: 10,
-        fontSize: 13,
+        fontSize: Platform.select({ ios: 13, android: normalize(9) }),
     }
 });

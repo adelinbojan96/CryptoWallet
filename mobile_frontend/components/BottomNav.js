@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing, DeviceEventEmitter } from 'react-native';
+import { View, Text, TouchableOpacity, StyleSheet, Platform, Animated, Easing, DeviceEventEmitter, Dimensions } from 'react-native';
 import { Home, PieChart, ArrowLeftRight, UserIcon } from 'lucide-react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import MaterialCommunityIcons from 'react-native-vector-icons/MaterialCommunityIcons';
@@ -14,6 +14,10 @@ export function BottomNav() {
     const translateY = useRef(new Animated.Value(0)).current;
     const isHidden = useRef(false);
     const idleTimer = useRef(null);
+
+    // Valorile de ascundere actualizate pentru noua înălțime
+    const HIDE_VALUE = Platform.select({ ios: 200, android: 160 });
+    const SCROLL_HIDE_VALUE = Platform.select({ ios: 130, android: 110 });
 
     const showNav = () => {
         if (isHidden.current) {
@@ -31,7 +35,7 @@ export function BottomNav() {
         if (!isHidden.current) {
             isHidden.current = true;
             Animated.timing(translateY, {
-                toValue: 200,
+                toValue: HIDE_VALUE,
                 duration: 300,
                 easing: Easing.in(Easing.ease),
                 useNativeDriver: true,
@@ -63,7 +67,7 @@ export function BottomNav() {
             if (!isHidden.current) {
                 isHidden.current = true;
                 Animated.timing(translateY, {
-                    toValue: 130,
+                    toValue: SCROLL_HIDE_VALUE,
                     duration: 300,
                     easing: Easing.in(Easing.ease),
                     useNativeDriver: true,
@@ -130,7 +134,7 @@ export function BottomNav() {
                     >
                         <ArrowLeftRight
                             color={currentRouteName === "TransferScreen" ? "#C8E62E" : "#0F1B2D"}
-                            size={28}
+                            size={Platform.select({ ios: 28, android: 24 })} // Mărit puțin pe Android
                         />
                     </TouchableOpacity>
                 </View>
@@ -170,7 +174,7 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
             activeOpacity={0.7}
         >
             <Icon
-                size={24}
+                size={Platform.select({ ios: 24, android: 20 })} // Mărit de la 18 la 20
                 color={active ? '#D4F53C' : '#B0BACA'}
                 fill={active ? '#D4F53C' : 'none'}
             />
@@ -187,21 +191,21 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
 const styles = StyleSheet.create({
     wrapper: {
         position: 'absolute',
-        bottom: Platform.OS === 'ios' ? 40 : 25,
+        bottom: Platform.OS === 'ios' ? 40 : 20, // Puțin mai sus pe Android (de la 15 la 20)
         left: 0,
         right: 0,
-        height: 120,
+        height: Platform.select({ ios: 120, android: 95 }), // Mărit de la 85 la 95
         justifyContent: 'flex-end',
         zIndex: 100,
     },
     navBackground: {
         position: 'absolute',
         bottom: 0,
-        left: 20,
-        right: 20,
-        height: 80,
-        backgroundColor: 'rgba(22, 35, 53, 0.7)',
-        borderRadius: 40,
+        left: Platform.select({ ios: 20, android: 18 }),
+        right: Platform.select({ ios: 20, android: 18 }),
+        height: Platform.select({ ios: 80, android: 65 }), // Mărit de la 55 la 65
+        backgroundColor: 'rgba(22, 35, 53, 0.85)',
+        borderRadius: Platform.select({ ios: 40, android: 32 }),
         borderWidth: 0.5,
         borderColor: 'rgba(255, 255, 255, 0.08)',
         shadowColor: '#000',
@@ -214,23 +218,23 @@ const styles = StyleSheet.create({
         flexDirection: 'row',
         justifyContent: 'space-between',
         alignItems: 'flex-end',
-        paddingHorizontal: 40,
-        paddingBottom: 18,
+        paddingHorizontal: Platform.select({ ios: 40, android: 30 }), 
+        paddingBottom: Platform.select({ ios: 18, android: 15 }),
     },
     floatingButtonContainer: {
-        marginBottom: 0,
+        marginBottom: Platform.select({ ios: 0, android: 8 }),
         alignItems: 'center',
         justifyContent: 'center',
         zIndex: 90,
     },
     floatingButton: {
-        width: 72,
-        height: 72,
+        width: Platform.select({ ios: 72, android: 60 }), // Mărit de la 52 la 60
+        height: Platform.select({ ios: 72, android: 60 }),
         backgroundColor: '#C8E62E',
-        borderRadius: 40,
+        borderRadius: Platform.select({ ios: 40, android: 30 }),
         alignItems: 'center',
         justifyContent: 'center',
-        borderWidth: 4,
+        borderWidth: Platform.select({ ios: 4, android: 3 }),
         borderColor: '#0F1B2D',
         shadowColor: '#000',
         shadowOffset: { width: 0, height: 4 },
@@ -240,13 +244,13 @@ const styles = StyleSheet.create({
     },
     navItem: {
         alignItems: 'center',
-        gap: 4,
+        gap: Platform.select({ ios: 4, android: 3 }),
         padding: 5,
         paddingBottom: 0,
         zIndex: 101,
     },
     navLabel: {
-        fontSize: 10,
+        fontSize: Platform.select({ ios: 10, android: 9 }), // Mărit de la 8 la 9
         fontWeight: '700',
     },
     navLabelActive: {

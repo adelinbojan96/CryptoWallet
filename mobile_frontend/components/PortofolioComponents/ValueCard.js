@@ -7,11 +7,8 @@ import { useCostBasis } from '../../assets/hooks/useCostBasis';
 const screenWidth = Dimensions.get('window').width;
 
 const PERIODS = [
-  { label: '1D', points: 24 },
+  { label: '24H', points: 24 },
   { label: '7D', points: 80 },
-  { label: '1M', points: 80 },
-  { label: '3M', points: 80 },
-  { label: '1Y', points: 80 },
 ];
 
 function formatUSD(n) {
@@ -91,7 +88,6 @@ export function ValueCard({ data }) {
             }
         });
 
-        // Slice based on selected period
         const selectedPeriod = PERIODS.find(p => p.label === activePeriod);
         const targetPoints = selectedPeriod?.points ?? 80;
         const sliced = rawPrices.length > targetPoints
@@ -138,7 +134,6 @@ export function ValueCard({ data }) {
 
     return (
         <View style={styles.container}>
-            {/* ── Header ── */}
             <View style={styles.header}>
                 <View>
                     <Text style={styles.labelMuted}>PORTFOLIO VALUE</Text>
@@ -157,7 +152,6 @@ export function ValueCard({ data }) {
                 </View>
             </View>
 
-            {/* ── P&L row ── */}
             <View style={styles.plRow}>
                 <Text style={[styles.plArrow, { color: accentColor }]}>
                     {isProfit ? '▲' : '▼'}
@@ -170,7 +164,6 @@ export function ValueCard({ data }) {
                 </Text>
             </View>
 
-            {/* ── Chart ── */}
             <View style={styles.chartWrapper}>
                 <LineChart
                     data={{ labels: chartLabels, datasets: [{ data: chartData }] }}
@@ -188,8 +181,8 @@ export function ValueCard({ data }) {
                     fromZero={false}
                 />
             </View>
-
-            {/* ── Period selector ── */}
+            
+            {/* ── Micșorat și mutat la dreapta ── */}
             <View style={styles.periodRow}>
                 {PERIODS.map((p) => {
                     const isActive = activePeriod === p.label;
@@ -233,27 +226,9 @@ const styles = StyleSheet.create({
     plAbs       : { fontSize: 18, fontWeight: '700', letterSpacing: -0.5 },
     trendLabel  : { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
     chartWrapper: { width: screenWidth, overflow: 'hidden' },
-    chart       : { paddingRight: 0, marginLeft: -16, marginBottom: -20 },
-
-    // ── Period selector
-    periodRow   : {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        paddingHorizontal: 20,
-        paddingTop: 16,
-        paddingBottom: 4,
-        gap: 6,
-    },
-    periodBtn   : {
-        flex: 1,
-        alignItems: 'center',
-        paddingVertical: 7,
-        borderRadius: 10,
-        borderWidth: 1,
-        borderColor: 'transparent',
-    },
-    periodText  : { fontSize: 13, letterSpacing: 0.3 },
-
-    divider     : { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 16 },
+    chart       : { paddingRight: 0, marginLeft: -16, marginBottom: -10 },
+    periodRow   : { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 24, paddingTop: 0, paddingBottom: 4, gap: 4,},
+    periodBtn   : { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: 'transparent',},
+    periodText  : { fontSize: 14, letterSpacing: 0.1 },
+    divider     : { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 12 },
 });

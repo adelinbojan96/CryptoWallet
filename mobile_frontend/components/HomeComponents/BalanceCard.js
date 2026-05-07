@@ -1,13 +1,26 @@
 import React, { useState, useEffect, useRef, useContext, useCallback } from 'react';
 import {
     View, Text, TouchableOpacity, Alert, StyleSheet, Platform, Animated, TouchableWithoutFeedback, ActivityIndicator,
-    DeviceEventEmitter
+    DeviceEventEmitter, Dimensions, PixelRatio
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import * as LocalAuthentication from 'expo-local-authentication';
 import { Eye, EyeOff, Clock } from 'lucide-react-native';
 import { AuthContext } from '../AccountDetails';
 import { useWalletBalances } from '../../assets/hooks/useWalletBalances'; 
+
+// Helperi pentru Responsivitate
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const widthBaseScale = SCREEN_WIDTH / 375;
+const heightBaseScale = SCREEN_HEIGHT / 812;
+
+function normalize(size, based = 'width') {
+    const newSize = (based === 'height') ? size * heightBaseScale : size * widthBaseScale;
+    return Math.round(PixelRatio.roundToNearestPixel(newSize));
+}
+
+const wp = (percent) => (percent * SCREEN_WIDTH) / 100;
+const hp = (percent) => (percent * SCREEN_HEIGHT) / 100;
 
 export function BalanceCard({ username, wallet_address }) {
     const { user } = useContext(AuthContext);
@@ -110,7 +123,7 @@ export function BalanceCard({ username, wallet_address }) {
                         <View style={styles.headerRow}>
                             <Text style={styles.label}>Private Balance (USD)</Text>
                             <View style={styles.blackChip}>
-                                <Clock size={10} color="#0F1B2D" style={{opacity: 0.6}} />
+                                <Clock size={Platform.select({ ios: 10, android: 8 })} color="#0F1B2D" style={{opacity: 0.6}} />
                                 <Text style={styles.timerText}>{timeLeft}s</Text>
                             </View>
                         </View>
@@ -130,7 +143,10 @@ export function BalanceCard({ username, wallet_address }) {
 
             <View style={styles.footer}>
                 <TouchableOpacity onPress={toggleDetails} activeOpacity={0.6} style={styles.toggleButton}>
-                    {showDetails ? <Eye color="#C8E62E" size={20} /> : <EyeOff color="#C8E62E" size={20} />}
+                    {showDetails ? 
+                        <Eye color="#C8E62E" size={Platform.select({ ios: 20, android: 16 })} /> : 
+                        <EyeOff color="#C8E62E" size={Platform.select({ ios: 20, android: 16 })} />
+                    }
                     <Text style={styles.toggleButtonText}>
                         {showDetails ? " Hide Details" : " Show Details"}
                     </Text>
@@ -141,26 +157,89 @@ export function BalanceCard({ username, wallet_address }) {
 }
 
 const styles = StyleSheet.create({
-    container: { paddingHorizontal: 24, marginBottom: 32, alignItems: 'center', paddingTop: 30, },
-    cardWrapper: { width: '100%', height: 220 },
-    cardFace: { width: '100%', height: '100%', position: 'absolute', borderRadius: 24, backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, shadowRadius: 10, elevation: 5, borderWidth: 0.3, borderColor: '#C0C0C0' },
+    container: { 
+        paddingHorizontal: Platform.select({ ios: 24, android: wp(5) }), 
+        marginBottom: Platform.select({ ios: 32, android: hp(3) }), 
+        alignItems: 'center', 
+        paddingTop: Platform.select({ ios: 30, android: hp(2.5) }) 
+    },
+    cardWrapper: { 
+        width: '100%', 
+        height: Platform.select({ ios: 220, android: 170 }) 
+    },
+    cardFace: { 
+        width: '100%', height: '100%', position: 'absolute', borderRadius: 24, 
+        backfaceVisibility: 'hidden', shadowColor: '#C8E62E', shadowOpacity: 0.0, 
+        shadowRadius: 10, elevation: 5, borderWidth: 0.3, borderColor: '#C0C0C0' 
+    },
     frontCard: { backgroundColor: '#0e1725', zIndex: 2 },
-    frontContent: { flex: 1, padding: 24, justifyContent: 'space-between' },
+    frontContent: { 
+        flex: 1, 
+        padding: Platform.select({ ios: 24, android: 16 }), 
+        justifyContent: 'space-between' 
+    },
     cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-    decorativeChip: { width: 40, height: 25, borderRadius: 6, backgroundColor: 'rgba(200, 230, 46, 0.15)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.3)' },
-    cardTypeLabel: { color: 'rgba(255, 255, 255, 0.4)', fontSize: 10, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', letterSpacing: 2, fontWeight: '600' },
+    decorativeChip: { 
+        width: Platform.select({ ios: 40, android: 30 }), 
+        height: Platform.select({ ios: 25, android: 18 }), 
+        borderRadius: 6, backgroundColor: 'rgba(200, 230, 46, 0.15)', borderWidth: 1, borderColor: 'rgba(200, 230, 46, 0.3)' 
+    },
+    cardTypeLabel: { 
+        color: 'rgba(255, 255, 255, 0.4)', 
+        fontSize: Platform.select({ ios: 10, android: 8 }), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', letterSpacing: 2, fontWeight: '600' 
+    },
     cardBottomRow: { alignItems: 'flex-end' },
-    holderLabel: { color: '#8A95A7', fontSize: 10, marginBottom: 4, textAlign: 'right', textTransform: 'uppercase', letterSpacing: 1, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
-    holderName: { color: '#FFFFFF', fontSize: 18, fontWeight: 'bold', textAlign: 'right', letterSpacing: 1, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', textShadowColor: 'rgba(200, 230, 46, 0.3)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 },
+    holderLabel: { 
+        color: '#8A95A7', 
+        fontSize: Platform.select({ ios: 10, android: 8 }), 
+        marginBottom: 4, textAlign: 'right', textTransform: 'uppercase', letterSpacing: 1, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' 
+    },
+    holderName: { 
+        color: '#FFFFFF', 
+        fontSize: Platform.select({ ios: 18, android: 14 }), 
+        fontWeight: 'bold', textAlign: 'right', letterSpacing: 1, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', textShadowColor: 'rgba(200, 230, 46, 0.3)', textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 10 
+    },
     backCard: { zIndex: 1 },
-    gradientCard: { flex: 1, borderRadius: 24, padding: 24 },
+    gradientCard: { 
+        flex: 1, borderRadius: 24, 
+        padding: Platform.select({ ios: 24, android: 16 }) 
+    },
     headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 },
-    label: { color: 'rgba(15, 27, 45, 0.7)', fontWeight: '500', fontSize: 14 },
-    blackChip: { minWidth: 40, height: 25, borderRadius: 6, backgroundColor: 'rgba(15, 27, 45, 0.1)', borderWidth: 1, borderColor: 'rgba(15, 27, 45, 0.2)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, gap: 4 },
-    timerText: { color: '#0F1B2D', fontSize: 11, fontWeight: 'bold', opacity: 0.7, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
-    balanceText: { color: '#0F1B2D', fontSize: 36, fontWeight: 'bold', marginBottom: 24, marginTop: 8 },
-    walletText: { color: '#0F1B2D', paddingTop: 5, fontSize: 12, marginBottom: 16, opacity: 0.5, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
-    footer: { marginTop: 20, width: '100%', justifyContent: 'center', alignItems: 'center' },
+    label: { 
+        color: 'rgba(15, 27, 45, 0.7)', fontWeight: '500', 
+        fontSize: Platform.select({ ios: 14, android: 11 }) 
+    },
+    blackChip: { 
+        minWidth: Platform.select({ ios: 40, android: 30 }), 
+        height: Platform.select({ ios: 25, android: 20 }), 
+        borderRadius: 6, backgroundColor: 'rgba(15, 27, 45, 0.1)', borderWidth: 1, borderColor: 'rgba(15, 27, 45, 0.2)', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, gap: 4 
+    },
+    timerText: { 
+        color: '#0F1B2D', 
+        fontSize: Platform.select({ ios: 11, android: 9 }), 
+        fontWeight: 'bold', opacity: 0.7, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' 
+    },
+    balanceText: { 
+        color: '#0F1B2D', 
+        fontSize: Platform.select({ ios: 36, android: 26 }), 
+        fontWeight: 'bold', 
+        marginBottom: Platform.select({ ios: 24, android: 14 }), 
+        marginTop: 8 
+    },
+    walletText: { 
+        color: '#0F1B2D', paddingTop: 5, 
+        fontSize: Platform.select({ ios: 12, android: 9 }), 
+        marginBottom: 16, opacity: 0.5, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' 
+    },
+    footer: { 
+        marginTop: Platform.select({ ios: 20, android: 10 }), 
+        width: '100%', justifyContent: 'center', alignItems: 'center' 
+    },
     toggleButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8 },
-    toggleButtonText: { color: '#C8E62E', fontWeight: 'bold', fontSize: 14, textAlign: 'center', fontFamily:'monospace'},
+    toggleButtonText: { 
+        color: '#C8E62E', fontWeight: 'bold', 
+        fontSize: Platform.select({ ios: 14, android: 11 }), 
+        textAlign: 'center', fontFamily: 'monospace'
+    },
 });

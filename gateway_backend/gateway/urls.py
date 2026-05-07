@@ -18,6 +18,7 @@ from .views import (
     RequestContactView,
     AcceptContactView,
     AIChatProxyView,
+    UserInfoView,
     SyncAccountsProxyView,
     PublicTokensView,
 )
@@ -38,6 +39,7 @@ urlpatterns = [
     path('update-user/', UpdateUserView.as_view(), name='update_user'),
     path('currencies/<int:user_id>/', CurrenciesView.as_view(), name='currencies'),
     path('trade/get-proofs/', ZkGetProofsProxyView.as_view(), name='get_proofs_proxy'),
+    path('user-info/', UserInfoView.as_view(), name='user_info'),
     path('trade/merkle-leaves/', MerkleLeavesProxyView.as_view(), name='merkle_leaves'),
     path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
     path('sync-accounts/', SyncAccountsProxyView.as_view(), name='sync_accounts_proxy'),

@@ -192,14 +192,14 @@ export function AccountHeader({
                         { left: searchAnim.interpolate({ inputRange: [0, 1], outputRange: [57, 0] }) },
                         isDropdownOpen && styles.searchBarDropdownOpen
                     ]}>
-                        <Search color="#8A95A7" size={15} style={{ marginLeft: 12 }} />
+                        <Search color="#8A95A7" size={Platform.select({ ios: 15, android: 10 })} style={{ marginLeft: 12 }} />
                         <TextInput
                             ref={searchInputRef}
                             style={styles.searchInput}
                             value={searchQuery}
                             onChangeText={handleTextChange}
                             onFocus={openSearch}
-                            placeholder="Search assets..."
+                            placeholder={Platform.select({ ios: "Search assets...", android: "Search" })}
                             placeholderTextColor="#6b7280"
                             autoCapitalize="none"
                             autoCorrect={false}

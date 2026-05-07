@@ -1,13 +1,31 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, Animated, Image } from 'react-native';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useNavigation } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export function AssetsList({ data }) {
-    const assets = Array.isArray(data) ? data.filter(asset => asset.token_id !== 0) : [];
-    const anims = useRef([]).current;
     const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
+    const anims = useRef([]).current;
+    const [cachedAssets, setCachedAssets] = useState([null, null, null]);
+
+    useEffect(() => {
+        const loadCache = async () => {
+            try {
+                const saved = await AsyncStorage.getItem('@assets_list_cache');
+                if (saved) setCachedAssets(JSON.parse(saved));
+            } catch (e) { console.log("Assets cache error:", e); }
+        };
+        loadCache();
+    }, []);
+
+    const assets = useMemo(() => {
+        const rawAssets = Array.isArray(data) ? data.filter(asset => asset.token_id !== 0) : [];
+        if (rawAssets.length === 0 && cachedAssets[0] !== null) return cachedAssets;
+        if (rawAssets.length > 0) AsyncStorage.setItem('@assets_list_cache', JSON.stringify(rawAssets));
+        return rawAssets;
+    }, [data, cachedAssets]);
 
     useEffect(() => {
         if (assets.length > anims.length) {
@@ -18,82 +36,55 @@ export function AssetsList({ data }) {
                 });
             }
         }
-
-        const animations = assets.map((_, index) => {
-            if (!anims[index]) return null;
-            return Animated.parallel([
-                Animated.timing(anims[index].opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
-                Animated.timing(anims[index].translateY, { toValue: 0, duration: 300, useNativeDriver: true }),
-            ]);
-        }).filter(Boolean);
-
-        if (animations.length > 0) {
-            Animated.stagger(70, animations).start();
-        }
+        const animations = assets.map((_, i) => anims[i] ? Animated.parallel([
+            Animated.timing(anims[i].opacity, { toValue: 1, duration: 300, useNativeDriver: true }),
+            Animated.timing(anims[i].translateY, { toValue: 0, duration: 300, useNativeDriver: true }),
+        ]) : null).filter(Boolean);
+        if (animations.length > 0) Animated.stagger(70, animations).start();
     }, [assets]);
-
-    if (!data || assets.length === 0) {
-        return (
-            <View style={styles.container}>
-                <Text style={styles.headerTitle}>Assets Owned</Text>
-                <Text style={{ color: '#8A95A7', marginTop: 10 }}>No crypto assets owned yet.</Text>
-            </View>
-        );
-    }
 
     return (
         <View style={styles.container}>
             <View style={styles.header}>
                 <Text style={styles.headerTitle}>Assets Owned</Text>
-                <TouchableOpacity onPress={() => navigation.navigate("AllAssets", { assets })}>
-                    <Text style={styles.seeAllText}>See All</Text>
-                </TouchableOpacity>
+                {assets.length > 0 && assets[0] !== null && (
+                    <TouchableOpacity onPress={() => navigation.navigate("AllAssets", { assets })}>
+                        <Text style={styles.seeAllText}>See All</Text>
+                    </TouchableOpacity>
+                )}
             </View>
 
             <View style={styles.list}>
                 {assets.map((asset, index) => {
-                    
-                    const liveCoin = Object.values(livePricesMap).find(
-                        c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
+                    if (!asset) return (
+                        <View key={`skeleton-${index}`} style={styles.assetItem}>
+                            <View style={[styles.touchableContent, { opacity: 0.5 }]}>
+                                <View style={styles.shimmerCircle} />
+                                <View style={{ gap: 8 }}>
+                                    <View style={styles.shimmerLine} />
+                                    <View style={[styles.shimmerLine, { width: 40 }]} />
+                                </View>
+                            </View>
+                        </View>
                     );
+
+                    const liveCoin = Object.values(livePricesMap).find(c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase());
                     const imageUrl = liveCoin?.image || asset.image;
-                    
                     const displayName = liveCoin?.name || asset.symbol || 'Unknown';
 
                     return (
-                        <Animated.View
-                            key={asset.token_id}
-                            style={[
-                                styles.assetItem,
-                                anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}
-                            ]}
-                        >
-                            <TouchableOpacity
-                                activeOpacity={0.7}
-                                style={styles.touchableContent}
-                                onPress={() => navigation.navigate('CoinView', { coin: { ...asset, ...liveCoin } })}
-                            >
+                        <Animated.View key={asset.token_id || index} style={[styles.assetItem, anims[index] ? { opacity: anims[index].opacity, transform: [{ translateY: anims[index].translateY }] } : {}]}>
+                            <TouchableOpacity activeOpacity={0.7} style={styles.touchableContent} onPress={() => navigation.navigate('CoinView', { coin: { ...asset, ...liveCoin } })}>
                                 <View style={styles.leftContent}>
-                                    {imageUrl ? (
-                                        <Image source={{ uri: imageUrl }} style={styles.coinImage} />
-                                    ) : (
-                                        <View style={[styles.iconContainer, { backgroundColor: asset.color || '#334155' }]}>
-                                            
-                                            <Text style={styles.tickerIconText}>{asset.symbol ? asset.symbol[0].toUpperCase() : '?'}</Text>
-                                        </View>
-                                    )}
-
+                                    {imageUrl ? <Image source={{ uri: imageUrl }} style={styles.coinImage} /> : 
+                                    <View style={[styles.iconContainer, { backgroundColor: asset.color || '#334155' }]}><Text style={styles.tickerIconText}>{asset.symbol?.[0].toUpperCase()}</Text></View>}
                                     <View>
                                         <Text style={styles.assetName}>{displayName}</Text>
-                                        <Text style={styles.assetAmount}>
-                                            {(asset.balance || 0).toFixed(6)} {asset.symbol?.toUpperCase()}
-                                        </Text>
+                                        <Text style={styles.assetAmount}>{(asset.balance || 0).toFixed(6)} {asset.symbol?.toUpperCase()}</Text>
                                     </View>
                                 </View>
                                 <View style={styles.rightContent}>
-                                    <Text style={styles.assetValue}>
-                                        ${(asset.usd_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                    </Text>
+                                    <Text style={styles.assetValue}>${(asset.usd_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</Text>
                                 </View>
                             </TouchableOpacity>
                         </Animated.View>
@@ -107,13 +98,15 @@ export function AssetsList({ data }) {
 const styles = StyleSheet.create({
     container: { paddingHorizontal: 24, marginBottom: 32, paddingTop: 16 },
     header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 },
-    headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 14, letterSpacing: 1.1, },
-    seeAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500',letterSpacing: 1.1 },
+    headerTitle: { color: '#64748B', fontWeight: '600', fontSize: 14, letterSpacing: 1.1 },
+    seeAllText: { color: '#C8E62E', fontSize: 14, fontWeight: '500', letterSpacing: 1.1 },
     list: { gap: 12 },
     assetItem: { borderRadius: 12, backgroundColor: 'rgba(26, 41, 66, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.3)', overflow: 'hidden' },
+    shimmerCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.05)' },
+    shimmerLine: { width: 80, height: 12, borderRadius: 4, backgroundColor: 'rgba(255,255,255,0.05)' },
     touchableContent: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 12 },
     leftContent: { flexDirection: 'row', alignItems: 'center', gap: 16 },
-    iconContainer: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOffset: { width: 0, height: 1 }, shadowOpacity: 0.1, shadowRadius: 2, elevation: 2 },
+    iconContainer: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
     tickerIconText: { color: 'white', fontWeight: 'bold', fontSize: 14 },
     coinImage: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#1A2942' },
     assetName: { color: 'white', fontWeight: '500', fontSize: 14 },

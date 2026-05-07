@@ -729,6 +729,24 @@ class PublicTokensView(APIView):
         except Exception as e:
             return Response({"status": "error", "message": str(e)}, status=500)
 
+class UserInfoView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        address = request.query_params.get('address')
+        if not address:
+            return Response({"error": "Address is required"}, status=400)
+
+        try:
+            profile = UserProfile.objects.get(wallet_address__iexact=address)
+            return Response({
+                "wallet_address": profile.wallet_address,
+                "public_key": profile.public_key,
+                "username": profile.user.username
+            }, status=200)
+        except UserProfile.DoesNotExist:
+            return Response({"error": "User not found on the network"}, status=404)
+
 class AIChatProxyView(APIView):
     permission_classes = [AllowAny]
 

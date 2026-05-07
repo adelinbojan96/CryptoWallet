@@ -1,12 +1,38 @@
 import React, { useState, useEffect, useRef, useContext } from "react";
-import { StyleSheet, View, Text, TextInput, TouchableOpacity, Image, Keyboard, TouchableWithoutFeedback, ScrollView, Alert, Dimensions, Modal } from "react-native";
+import { 
+    StyleSheet, 
+    View, 
+    Text, 
+    TextInput, 
+    TouchableOpacity, 
+    Image, 
+    Keyboard, 
+    TouchableWithoutFeedback, 
+    ScrollView, 
+    Alert, 
+    Dimensions, 
+    Modal, 
+    PixelRatio, 
+    Platform 
+} from "react-native";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
 import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
 import { ethers } from 'ethers';
 
-const { width } = Dimensions.get('window');
+// Helperi pentru Responsivitate
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+const widthBaseScale = SCREEN_WIDTH / 375;
+const heightBaseScale = SCREEN_HEIGHT / 812;
+
+function normalize(size, based = 'width') {
+    const newSize = (based === 'height') ? size * heightBaseScale : size * widthBaseScale;
+    return Math.round(PixelRatio.roundToNearestPixel(newSize));
+}
+
+const wp = (percent) => (percent * SCREEN_WIDTH) / 100;
+const hp = (percent) => (percent * SCREEN_HEIGHT) / 100;
 
 export default function Register({ navigation }) {
     const [username, setUsername] = useState('');
@@ -58,7 +84,7 @@ export default function Register({ navigation }) {
             const walletData = await WalletService.getOrCreateWallet();
             setGeneratedWallet(walletData);
             setIsLoading(false);
-            setShowPrivateKeyModal(true); // Sari direct la modalul final
+            setShowPrivateKeyModal(true); 
         } catch (error) {
             setIsLoading(false);
             Alert.alert("Error", "Could not generate wallet.");
@@ -87,124 +113,39 @@ export default function Register({ navigation }) {
         setIsKeyCopied(true);
     };
 
-    const generateWelcomeGiftProof = async () => {
-        const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
-        const FASTAPI_URL = `${process.env.EXPO_PUBLIC_FASTAPI_ZKP_URL}/generate-proof`;
-        const rawPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY;
-
-        if (!rawPoolKey) {
-            throw new Error("Missing EXPO_PUBLIC_POOL_PUBLIC_KEY in .env");
-        }
-        const poolPublicKey = "0x" + rawPoolKey.replace(/^0x/, '');
-
-        const parseUnits = ethers.utils ? ethers.utils.parseUnits : ethers.parseUnits;
-        const giftAmountWei = parseUnits("500", 18).toString();
-
-        const poolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
-        if (!poolResp.ok) throw new Error("Could not fetch pool-status from Gateway");
-        const poolData = await poolResp.json();
-
-        const decPool = await WalletService.decryptPoolState(poolData.encrypted_state);
-
-        const r_idx = poolData.first_empty_id;
-
-        const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                sender_account_id: poolData.pool_account_id,
-                receiver_account_id: r_idx,
-                amount: giftAmountWei,
-                token_id: 0,
-                sender_balance: decPool.balance,
-                sender_salt: decPool.salt,
-                sender_nonce: decPool.nonce
-            })
-        });
-        if (!proofResp.ok) throw new Error("Could not fetch Merkle paths");
-        const treeData = await proofResp.json();
-
-        const zkpReq = await fetch(FASTAPI_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                oldRoot: treeData.oldRoot,
-                tokenId: "0",
-                amount: giftAmountWei,
-                fee: "0",
-                senderBalance: decPool.balance.toString(),
-                receiverBalance: "0",
-                senderNonce: decPool.nonce.toString(),
-                receiverNonce: "0",
-                senderSalt: decPool.salt.toString(),
-                receiverSalt: "0",
-                senderPathElements: treeData.senderProof,
-                senderPathIndices: treeData.senderIndices,
-                receiverPathElements: treeData.receiverProof,
-                receiverPathIndices: treeData.receiverIndices
-            })
-        });
-
-        const zkpRes = await zkpReq.json();
-        if (zkpRes.status !== "success") throw new Error("ZKP FastAPI Generation Failed.");
-
-        const newSenderBalance = (BigInt(decPool.balance) - BigInt(giftAmountWei)).toString();
-
-        const encSender = await WalletService.encryptDataForAddress(
-            JSON.stringify({ balance: newSenderBalance, salt: decPool.salt, nonce: decPool.nonce + 1 }),
-            poolPublicKey
-        );
-
-        const encReceiver = await WalletService.encryptDataForAddress(
-            JSON.stringify({ balance: giftAmountWei, salt: "0", nonce: 1 }),
-            generatedWallet.publicKey
-        );
-
-        return {
-            s_id: poolData.pool_account_id,
-            r_id: r_idx,
-            proof: zkpRes.proof,
-            publicSignals: zkpRes.publicSignals,
-            new_s_comm: zkpRes.new_s_comm,
-            new_r_comm: zkpRes.new_r_comm,
-            enc_sender: encSender,
-            enc_receiver: encReceiver
-        };
-    };
-
     const proceedWithRegistration = async () => {
-    setShowPrivateKeyModal(false);
-    setIsLoading(true);
-    setLoadingMessage("Creating Secure Wallet...");
+        setShowPrivateKeyModal(false);
+        setIsLoading(true);
+        setLoadingMessage("Creating Secure Wallet...");
 
-    try {
-        const payload = {
-            username: username,
-            password: password,
-            email: email,
-            public_key: generatedWallet.publicKey,
-            wallet_address: generatedWallet.address
-        };
+        try {
+            const payload = {
+                username: username,
+                password: password,
+                email: email,
+                public_key: generatedWallet.publicKey,
+                wallet_address: generatedWallet.address
+            };
 
-        const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/register/`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-        });
+            const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/register/`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload),
+            });
 
-        const data = await response.json();
+            const data = await response.json();
 
-        if (response.ok) {
-            startPollingForVerification(username);
-        } else {
+            if (response.ok) {
+                startPollingForVerification(username);
+            } else {
+                setIsLoading(false);
+                Alert.alert("Registration Failed", JSON.stringify(data));
+            }
+        } catch (error) {
             setIsLoading(false);
-            Alert.alert("Registration Failed", JSON.stringify(data));
+            Alert.alert("Registration Error", error.message);
         }
-    } catch (error) {
-        setIsLoading(false);
-        Alert.alert("Registration Error", error.message);
-    }
-};
+    };
 
     const startPollingForVerification = (username) => {
         setLoadingMessage("Waiting for Email Verification...");
@@ -263,18 +204,25 @@ export default function Register({ navigation }) {
         <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
             <View style={styles.container}>
                 <Image source={require("../assets/background_register.png")} style={styles.topRightWave} />
+                
                 <View style={styles.titleContainer}>
                     <Text style={styles.title}>Register Account</Text>
                 </View>
-                <View style={styles.spacer} />
+
                 <View style={styles.scrollWindow}>
-                    <ScrollView persistentScrollbar={true} indicatorStyle="black" contentContainerStyle={styles.scrollContent}>
+                    <ScrollView 
+                        persistentScrollbar={true} 
+                        indicatorStyle="black" 
+                        contentContainerStyle={styles.scrollContent}
+                        showsVerticalScrollIndicator={false}
+                    >
                         <TextInput style={styles.input} placeholder="Enter username" placeholderTextColor="#4A6A8A" value={username} onChangeText={setUsername} autoCapitalize="none" />
-                        <TextInput style={styles.input} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
-                        <TextInput style={styles.input} placeholder="Confirm password" placeholderTextColor="#4A6A8A" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={true} autoCapitalize="none" />
-                        <TextInput style={styles.input} placeholder="Enter email" placeholderTextColor="#4A6A8A" value={email} onChangeText={setEmail} autoCapitalize="none" />
+                        <TextInput style={[styles.input, { marginTop: hp(2) }]} placeholder="Enter password" placeholderTextColor="#4A6A8A" value={password} onChangeText={setPassword} secureTextEntry={true} autoCapitalize="none" />
+                        <TextInput style={[styles.input, { marginTop: hp(2) }]} placeholder="Confirm password" placeholderTextColor="#4A6A8A" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry={true} autoCapitalize="none" />
+                        <TextInput style={[styles.input, { marginTop: hp(2) }]} placeholder="Enter email" placeholderTextColor="#4A6A8A" value={email} onChangeText={setEmail} autoCapitalize="none" />
                     </ScrollView>
                 </View>
+
                 <View style={styles.registerView}>
                     <TouchableOpacity style={styles.registerButton} onPress={onRegisterPress} disabled={isLoading}>
                         <Image source={require("../assets/rotating_ethereum.gif")} style={styles.ethereumIcon} />
@@ -296,6 +244,7 @@ export default function Register({ navigation }) {
                         <Text style={styles.subText}>{loadingDescription}</Text>
                     </View>
                 )}
+
                 <Modal visible={showLegalModal} transparent={true} animationType="fade" onRequestClose={() => setShowLegalModal(false)}>
                     <View style={styles.modalOverlay}>
                         <View style={styles.modalContent}>
@@ -316,13 +265,14 @@ export default function Register({ navigation }) {
                         </View>
                     </View>
                 </Modal>
+
                 <Modal visible={showPrivateKeyModal} transparent={true} animationType="slide" onRequestClose={() => {}}>
                     <View style={styles.modalOverlay}>
                         <View style={styles.modalContent}>
                             <Text style={styles.modalTitle}>CRITICAL SECURITY WARNING</Text>
                             <Text style={[styles.modalText, {color: '#e74c3c', fontWeight: 'bold', textAlign: 'center'}]}>
                                 This key represents your private key code.{"\n\n"}
-                                If you decide to access this account from another device or reinstall your app, you won't be able to access your account without it. Please copy this address and paste it into a secure, private file of your own.
+                                If you decide to access this account from another device or reinstall your app, you won't be able to access your account without it.
                             </Text>
                             <View style={styles.keyContainer}>
                                 <Text style={styles.keyText}>{generatedWallet ? generatedWallet.privateKey : ''}</Text>
@@ -331,7 +281,11 @@ export default function Register({ navigation }) {
                                 <Text style={styles.modalBtnTextDark}>{isKeyCopied ? "COPIED ✓" : "COPY TO CLIPBOARD"}</Text>
                             </TouchableOpacity>
                             <View style={styles.modalButtons}>
-                                <TouchableOpacity style={[styles.modalBtn, isKeyCopied ? styles.modalBtnYes : styles.modalBtnDisabled]} onPress={proceedWithRegistration} disabled={!isKeyCopied}>
+                                <TouchableOpacity 
+                                    style={[styles.modalBtn, isKeyCopied ? styles.modalBtnYes : styles.modalBtnDisabled]} 
+                                    onPress={proceedWithRegistration} 
+                                    disabled={!isKeyCopied}
+                                >
                                     <Text style={isKeyCopied ? styles.modalBtnTextDark : styles.modalBtnTextGray}>PROCEED FURTHER</Text>
                                 </TouchableOpacity>
                             </View>
@@ -345,38 +299,99 @@ export default function Register({ navigation }) {
 
 const styles = StyleSheet.create({
     container: { flex: 1, backgroundColor: '#0F1B2D', alignItems: 'center' },
-    spacer: { paddingTop: 150 },
-    scrollWindow: { height: 300, width: '100%' },
-    scrollContent: { alignItems: 'center', paddingBottom: 20 },
-    topRightWave: { position: 'absolute', top: 0, right: 0, width: '100%', height: 550, resizeMode: 'cover', tintColor: '#C8E62E', zIndex: 0 },
-    titleContainer: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 2, elevation: 10 },
-    title: { fontSize: 30, fontWeight: 'bold', color: '#0F1B2D', marginTop: 90, fontFamily: 'Farah' },
-    registerView: { alignItems: 'center', marginTop: 30 },
-    input: { width: '75%', height: 50, backgroundColor: '#FFFFFF', borderRadius: 10, marginTop: 20, color: '#0F1B2D', fontSize: 14, fontFamily: 'monospace', paddingHorizontal: 20, elevation: 5 },
-    registerButton: { width: 220, height: 50, backgroundColor: '#C8E62E', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, elevation: 10 },
-    ethereumIcon: { width: 30, height: 30, marginRight: 10 },
-    buttonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 2 },
-    loadingContainer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', alignItems: 'center', zIndex: 999 },
-    loadingGif: { width: 150, height: 150 },
-    loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
-    subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: 'monospace' },
+    topRightWave: { 
+        position: 'absolute', top: 0, right: 0, 
+        width: wp(100), height: hp(65), 
+        resizeMode: 'cover', tintColor: '#C8E62E', zIndex: 0 
+    },
+    titleContainer: { 
+        alignSelf: 'flex-start', 
+        paddingTop: hp(8), 
+        paddingLeft: wp(5) 
+    },
+    title: { 
+        fontSize: Platform.select({ ios: normalize(30), android: normalize(22) }), 
+        fontWeight: 'bold', 
+        color: '#0F1B2D', 
+        fontFamily: Platform.OS === 'ios' ? 'Farah' : 'sans-serif-medium' 
+    },
+    scrollWindow: { 
+        height: hp(38), 
+        width: '100%', 
+        marginTop: hp(25) 
+    },
+    scrollContent: { alignItems: 'center', paddingBottom: hp(2) },
+    input: { 
+        width: wp(80), 
+        height: normalize(50, 'height'), 
+        backgroundColor: '#FFFFFF', 
+        borderRadius: 10, 
+        color: '#0F1B2D', 
+        fontSize: normalize(14), 
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        paddingHorizontal: wp(5),
+        ...Platform.select({
+            ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84 },
+            android: { elevation: 5 }
+        })
+    },
+    registerView: { alignItems: 'center', },
+    registerButton: { 
+        width: wp(65), height: normalize(50, 'height'), 
+        backgroundColor: '#C8E62E', justifyContent: 'center', 
+        alignItems: 'center', flexDirection: 'row', borderRadius: 15,
+        elevation: 10, shadowColor: '#C8E62E', shadowOpacity: 0.5, shadowRadius: 5
+    },
+    ethereumIcon: { width: normalize(25), height: normalize(25), marginRight: 10 },
+    buttonText: { 
+        color: '#0F1B2D', fontWeight: '900', 
+        fontSize: Platform.OS === 'ios' ? normalize(12) : normalize(9), fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        letterSpacing: 1 
+    },
+    googleRegisterView: { alignItems: 'center', marginTop: hp(2.5) },
+    googleButton: { 
+        width: wp(65), height: normalize(50, 'height'), 
+        backgroundColor: '#FFFFFF', justifyContent: 'center', 
+        alignItems: 'center', flexDirection: 'row', borderRadius: 15,
+        elevation: 5, shadowColor: '#000', shadowOpacity: 0.2
+    },
+    googleIcon: { width: normalize(20), height: normalize(20), marginRight: 10 },
+    googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: normalize(10), letterSpacing: 1 },
+
+    // Modal Styles
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { width: '85%', backgroundColor: '#0F1B2D', borderRadius: 20, padding: 25, alignItems: 'center', elevation: 20, borderColor: '#C8E62E', borderWidth: 0.5, shadowColor: '#000', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.5, shadowRadius: 10 },
-    modalTitle: { fontSize: 18, fontWeight: 'bold', color: '#C8E62E', marginBottom: 20, fontFamily: 'Farah', letterSpacing: 1, textAlign: 'center' },
-    modalText: { fontSize: 13, color: '#ece5e5', textAlign: 'left', lineHeight: 22, marginBottom: 20, fontFamily: 'monospace' },
-    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15, marginTop: 15 },
-    modalBtn: { flex: 1, paddingVertical: 15, borderRadius: 12, alignItems: 'center', justifyContent: 'center', elevation: 5, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.3, shadowRadius: 3 },
-    modalBtnNo: { backgroundColor: '#c0392b', borderWidth: 1, borderColor: '#e74c3c' },
+    modalContent: { 
+        width: wp(85), backgroundColor: '#0F1B2D', borderRadius: 20, 
+        padding: wp(6), alignItems: 'center', elevation: 20, 
+        borderColor: '#C8E62E', borderWidth: 0.5 
+    },
+    modalTitle: { fontSize: normalize(18), fontWeight: 'bold', color: '#C8E62E', marginBottom: hp(2), textAlign: 'center' },
+    modalText: { fontSize: normalize(12), color: '#ece5e5', textAlign: 'left', lineHeight: normalize(20), marginBottom: hp(2) },
+    modalButtons: { flexDirection: 'row', justifyContent: 'space-between', width: '100%', gap: 15, marginTop: hp(2) },
+    modalBtn: { flex: 1, height: normalize(50, 'height'), borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+    modalBtnNo: { backgroundColor: '#c0392b' },
     modalBtnYes: { backgroundColor: '#C8E62E' },
     modalBtnDisabled: { backgroundColor: '#3A4A5A' },
-    modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
-    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
-    modalBtnTextGray: { color: '#8A95A7', fontWeight: '900', fontSize: 16, fontFamily: 'monospace', letterSpacing: 1 },
-    keyContainer: { backgroundColor: '#1A2942', padding: 15, borderRadius: 10, width: '100%', marginBottom: 20, borderWidth: 1, borderColor: '#2A3B55' },
-    keyText: { color: '#C8E62E', fontFamily: 'monospace', fontSize: 12, textAlign: 'center', letterSpacing: 0.5 },
-    copyButton: { backgroundColor: '#C8E62E', paddingVertical: 12, paddingHorizontal: 20, borderRadius: 10, marginBottom: 15, width: '100%', alignItems: 'center' },
-    googleButton: { width: 220, height: 50, backgroundColor: '#FFFFFF', justifyContent: 'center', alignItems: 'center', flexDirection: 'row', borderRadius: 15, shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84, elevation: 5 },
-    googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: 10, fontFamily: 'monospace', letterSpacing: 1 },
-    googleRegisterView: { alignItems: 'center', marginTop: 25 },
-    googleIcon: { width: 20, height: 20, marginRight: 10 },
+    modalBtnTextWhite: { color: '#FFFFFF', fontWeight: '900', fontSize: normalize(14) },
+    modalBtnTextDark: { color: '#0F1B2D', fontWeight: '900', fontSize: normalize(14) },
+    modalBtnTextGray: { color: '#8A95A7', fontWeight: '900', fontSize: normalize(14) },
+    keyContainer: { 
+        backgroundColor: '#1A2942', padding: 15, borderRadius: 10, 
+        width: '100%', marginBottom: hp(2), borderWidth: 1, borderColor: '#2A3B55' 
+    },
+    keyText: { color: '#C8E62E', fontSize: normalize(11), textAlign: 'center', fontFamily: 'monospace' },
+    copyButton: { 
+        backgroundColor: '#C8E62E', height: normalize(45, 'height'), 
+        borderRadius: 10, marginBottom: hp(1), width: '100%', alignItems: 'center', justifyContent: 'center' 
+    },
+
+    // Loading Styles
+    loadingContainer: { 
+        position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, 
+        backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', 
+        alignItems: 'center', zIndex: 1000 
+    },
+    loadingGif: { width: wp(40), height: wp(40) },
+    loadingText: { marginTop: hp(2), color: '#C8E62E', fontSize: normalize(18), fontWeight: 'bold' },
+    subText: { color: '#ece5e5', fontSize: normalize(12), marginTop: hp(1) }
 });
