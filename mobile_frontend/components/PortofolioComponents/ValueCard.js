@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useCostBasis } from '../../assets/hooks/useCostBasis';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -38,6 +39,13 @@ export function ValueCard({ data }) {
     const [activePeriod, setActivePeriod] = useState('7D');
     const livePricesMap = useLivePrices('ALL');
     const { costBasis } = useCostBasis();
+    const [cachedDerived, setCachedDerived] = useState(null);
+
+    useEffect(() => {
+        AsyncStorage.getItem(`@valuecard_cache_${activePeriod}`).then(saved => {
+            if (saved) setCachedDerived(JSON.parse(saved));
+        });
+    }, [activePeriod]);
 
     const derived = useMemo(() => {
         const currentTotal = data?.totalUsdValue ?? 0;
@@ -112,8 +120,19 @@ export function ValueCard({ data }) {
         };
     }, [data, livePricesMap, costBasis, activePeriod]);
 
-    if (!derived) return null;
-    const { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels } = derived;
+    const hasLivePrices = Object.keys(livePricesMap).length > 0;
+
+    useEffect(() => {
+        if (hasLivePrices && derived) {
+            AsyncStorage.setItem(`@valuecard_cache_${activePeriod}`, JSON.stringify(derived)).catch(() => {});
+        }
+    }, [derived, hasLivePrices, activePeriod]);
+
+    const finalData = (hasLivePrices ? derived : cachedDerived) || derived;
+    
+    if (!finalData) return null;
+
+    const { currentTotal, profitAbs, profitPct, isProfit, chartData, chartLabels } = finalData;
     const accentColor = isProfit ? '#4ADE80' : '#F87171';
     const accentRgb   = isProfit ? '74,222,128' : '248,113,113';
 
@@ -181,8 +200,7 @@ export function ValueCard({ data }) {
                     fromZero={false}
                 />
             </View>
-            
-            {/* ── Micșorat și mutat la dreapta ── */}
+            <View style={styles.divider} />
             <View style={styles.periodRow}>
                 {PERIODS.map((p) => {
                     const isActive = activePeriod === p.label;
@@ -208,8 +226,6 @@ export function ValueCard({ data }) {
                     );
                 })}
             </View>
-
-            <View style={styles.divider} />
         </View>
     );
 }
@@ -227,8 +243,20 @@ const styles = StyleSheet.create({
     trendLabel  : { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
     chartWrapper: { width: screenWidth, overflow: 'hidden' },
     chart       : { paddingRight: 0, marginLeft: -16, marginBottom: -10 },
-    periodRow   : { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 24, paddingTop: 0, paddingBottom: 4, gap: 4,},
+    periodRow   : { 
+        flexDirection: 'row', 
+        justifyContent: 'flex-end', 
+        alignItems: 'center', 
+        paddingHorizontal: 24, 
+        marginTop: 10, 
+        gap: 4,
+    },
     periodBtn   : { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: 'transparent',},
     periodText  : { fontSize: 14, letterSpacing: 0.1 },
-    divider     : { height: 1, backgroundColor: 'rgba(42,59,85,0.45)', marginTop: 12 },
+    divider     : { 
+        height: 1, 
+        backgroundColor: 'rgba(42,59,85,0.45)', 
+        marginHorizontal: 24, 
+        marginTop: 15 
+    },
 });

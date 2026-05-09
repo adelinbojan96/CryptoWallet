@@ -29,7 +29,6 @@ export const useWalletBalances = (user) => {
         if (showLoading && allAssets.length === 0) setIsLoading(true);
         
         try {
-            // 1. Cooldown Check
             const lastFetchStr = await AsyncStorage.getItem('@last_sync_time');
             const lastFetchTime = lastFetchStr ? parseInt(lastFetchStr, 10) : 0;
             const now = Date.now();
@@ -38,13 +37,11 @@ export const useWalletBalances = (user) => {
                 return; 
             }
 
-            // 2. Get the old cache
             const rawCache = await AsyncStorage.getItem('@smart_hash_map');
             let oldSmartCache = rawCache ? JSON.parse(rawCache) : {};
 
             const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
             
-            // 3. FETCH EVERYTHING ALWAYS (last_id=-1 ensures we never miss a slot)
             const [priceResp, syncResp] = await Promise.all([
                 fetch(`${GATEWAY_URL}/public-tokens/`),
                 fetch(`${GATEWAY_URL}/sync-accounts/?last_id=-1`)
@@ -57,16 +54,12 @@ export const useWalletBalances = (user) => {
             if (syncData.status === "success") {
                 let currentSmartCache = {};
 
-                // 4. THE NEW LOGIC: Compare the incoming list with our old cache
+                // comparing incoming list with old cache
                 syncData.updates.forEach(upd => {
                     const accIdStr = upd.account_id.toString();
-                    
-                    // Did the encrypted state stay EXACTLY the same?
                     if (oldSmartCache[accIdStr] && oldSmartCache[accIdStr].encrypted_state === upd.encrypted_state) {
-                        // Keep the old decrypted data! No heavy math needed!
                         currentSmartCache[accIdStr] = oldSmartCache[accIdStr];
                     } else {
-                        // It changed or it's a brand new coin. We must decrypt it.
                         currentSmartCache[accIdStr] = {
                             encrypted_state: upd.encrypted_state,
                             decrypted_data: null 
@@ -78,34 +71,26 @@ export const useWalletBalances = (user) => {
                 let runningTotal = 0;
                 let usdAssetFound = null;
 
-                // 5. Process the Hash Map (Change 'smartCache' to 'currentSmartCache' here!)
                 console.log(`[Balances] Starting to process ${Object.keys(currentSmartCache).length} slots from cache...`);
                 
                 for (const accId in currentSmartCache) {
                     const slot = currentSmartCache[accId];
                     let decryptedObj = slot.decrypted_data;
-
-                    // 🚨 If we already know this slot isn't ours, skip it instantly!
                     if (decryptedObj === "NOT_MINE") continue;
 
                     try {
                         if (!decryptedObj) {
-                            await new Promise(resolve => setTimeout(resolve, 1)); // Let UI breathe
+                            await new Promise(resolve => setTimeout(resolve, 1)); 
                             
                             console.log(`[Balances] Attempting to decrypt slot #${accId}...`);
                             const rawDecrypted = await WalletService.decryptL1Data(slot.encrypted_state);
-                            
-                            // Log exactly what comes out of the decryptor before we try to parse it
                             console.log(`[Balances] Slot #${accId} Raw Decrypted:`, rawDecrypted);
-                            
                             decryptedObj = JSON.parse(rawDecrypted);
-                            
-                            // Save it back to the map so we NEVER decrypt it again unless it changes
+
                             currentSmartCache[accId].decrypted_data = decryptedObj;
                             console.log(`[Balances] Successfully decrypted and saved slot #${accId}! Data:`, decryptedObj);
                         }
 
-                        // Now we apply the prices and format it for the UI
                         if (decryptedObj && parseFloat(decryptedObj.balance) > 0) { 
                             const numericAccId = parseInt(accId, 10);
                             const tokenId = numericAccId < 32 ? numericAccId : (numericAccId % 32);
@@ -138,8 +123,6 @@ export const useWalletBalances = (user) => {
                         }
                     } catch (e) {
                         console.log(`[Balances] ❌ FAILED on slot #${accId}. Error: ${e.message}`);
-                        
-                        // 🚨 FIXED: Use currentSmartCache
                         currentSmartCache[accId].decrypted_data = "NOT_MINE";
                         continue;
                     }
@@ -153,8 +136,6 @@ export const useWalletBalances = (user) => {
                 setTotalUsdValue(runningTotal);
                 setUsdAsset(usdAssetFound);
 
-                // 6. Save Everything
-                // 🚨 FIXED: Removed maxId, updated to currentSmartCache
                 await Promise.all([
                     AsyncStorage.setItem('@smart_hash_map', JSON.stringify(currentSmartCache)), 
                     AsyncStorage.setItem('@last_sync_time', now.toString()), 

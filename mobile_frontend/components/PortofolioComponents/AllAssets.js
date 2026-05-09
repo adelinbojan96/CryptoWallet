@@ -1,18 +1,29 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ArrowLeft } from 'lucide-react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export default function AllAssetsScreen({ route }) {
     const { assets } = route.params || { assets: [] };
     const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
+    const [cachedLivePrices, setCachedLivePrices] = useState({});
+
+    // Încărcăm link-urile din memorie ca să avem fallback vizual
+    useEffect(() => {
+        AsyncStorage.getItem('@live_prices_cache').then(saved => {
+            if (saved) setCachedLivePrices(JSON.parse(saved));
+        });
+    }, []);
+
+    const hasLivePrices = Object.keys(livePricesMap).length > 0;
+    const activePricesMap = hasLivePrices ? livePricesMap : cachedLivePrices;
 
     const renderItem = ({ item: asset }) => {
-        // 🚨 FIX 1: Căutăm după asset.symbol, nu asset.ticker
-        const liveCoin = Object.values(livePricesMap).find(
+        const liveCoin = Object.values(activePricesMap).find(
             c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase()
         );
 
@@ -27,7 +38,6 @@ export default function AllAssetsScreen({ route }) {
                     {liveCoin?.image ? (
                         <Image source={{ uri: liveCoin.image }} style={styles.coinIcon} />
                     ) : (
-                        // 🚨 FIX 2: Fallback la prima literă din symbol
                         <View style={[styles.iconFallback, { backgroundColor: asset.color || '#334155' }]}>
                             <Text style={styles.fallbackText}>{asset.symbol ? asset.symbol[0] : '?'}</Text>
                         </View>
@@ -46,7 +56,6 @@ export default function AllAssetsScreen({ route }) {
                 </View>
 
                 <View style={styles.cardBody}>
-                    {/* 🚨 FIX 3: Folosim variabilele corecte care vin din ZKP (symbol, balance, usd_value) */}
                     <Text style={styles.coinSymbol}>{asset.symbol}</Text>
                     <Text style={styles.assetAmount}>{(asset.balance || 0).toFixed(4)}</Text>
                     <Text style={styles.price}>

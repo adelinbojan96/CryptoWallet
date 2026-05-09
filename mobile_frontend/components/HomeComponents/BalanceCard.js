@@ -8,8 +8,9 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { Eye, EyeOff, Clock } from 'lucide-react-native';
 import { AuthContext } from '../AccountDetails';
 import { useWalletBalances } from '../../assets/hooks/useWalletBalances'; 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 
-// Helperi pentru Responsivitate
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const widthBaseScale = SCREEN_WIDTH / 375;
 const heightBaseScale = SCREEN_HEIGHT / 812;
@@ -27,9 +28,13 @@ export function BalanceCard({ username, wallet_address }) {
     const { usdAsset, isLoading, refreshBalances } = useWalletBalances(user); 
     const [showDetails, setShowDetails] = useState(false);
     const [timeLeft, setTimeLeft] = useState(0);
+    const [storedUsername, setStoredUsername] = useState(null);
+    const [storedWallet, setStoredWallet] = useState(null);
+    
     const flipAnimation = useRef(new Animated.Value(0)).current;
 
-    const displayName = username || 'Unknown User';
+    const displayName = username || storedUsername || 'Unknown User';
+    const displayWalletAddress = wallet_address || storedWallet;
     const displayBalance = usdAsset?.balance?.toFixed(2) || "0.00";
 
     const frontInterpolate = flipAnimation.interpolate({
@@ -76,6 +81,26 @@ export function BalanceCard({ username, wallet_address }) {
 
         return () => clearInterval(interval);
     }, [showDetails, refreshBalances]);
+
+    useEffect(() => {
+        const fetchFallbacks = async () => {
+            try {
+                if (!username) {
+                    const savedName = await AsyncStorage.getItem('username'); 
+                    if (savedName) setStoredUsername(savedName);
+                }
+            
+                if (!wallet_address) {
+                    const savedWallet = await SecureStore.getItemAsync('user_wallet_address'); 
+                    if (savedWallet) setStoredWallet(savedWallet);
+                }
+            } catch (err) {
+                console.log("Eroare la citirea memoriei:", err);
+            }
+        };
+
+        fetchFallbacks();
+    }, [username, wallet_address]);
 
     const handleAuth = async () => {
         try {
@@ -134,8 +159,8 @@ export function BalanceCard({ username, wallet_address }) {
                             <Text style={styles.balanceText}>${displayBalance}</Text>
                         )}
 
-                        {wallet_address && (
-                            <Text style={styles.walletText}>Wallet address: {wallet_address}</Text>
+                        {displayWalletAddress && (
+                            <Text style={styles.walletText}>Wallet address: {displayWalletAddress}</Text>
                         )}
                     </LinearGradient>
                 </Animated.View>

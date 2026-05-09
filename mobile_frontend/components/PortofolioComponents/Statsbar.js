@@ -1,7 +1,8 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { View, Text, Image, StyleSheet, TouchableOpacity } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 function CoinBadge({ imageUrl, ticker, color, size = 28 }) {
     const radius = size / 2;
@@ -45,14 +46,19 @@ function StatCard({ label, imageUrl, ticker, color, mainValue, mainColor, subVal
         </TouchableOpacity>
     );
 }
-// StatsBar.js
 
 export function StatsBar({ data }) {
     const navigation = useNavigation();
     const livePricesMap = useLivePrices('ALL');
+    const [cachedStats, setCachedStats] = useState(null);
+
+    useEffect(() => {
+        AsyncStorage.getItem('@statsbar_cache').then(saved => {
+            if (saved) setCachedStats(JSON.parse(saved));
+        });
+    }, []);
 
     const derived = useMemo(() => {
-        // 🚨 FIX 1: Folosim allAssets și totalUsdValue din hook
         const assets = data?.allAssets || [];
         const totalValue = data?.totalUsdValue || 0;
 
@@ -63,7 +69,6 @@ export function StatsBar({ data }) {
                 (c) => c.symbol?.toLowerCase() === symbol?.toLowerCase(),
             );
 
-        // 🚨 FIX 2: Top Holding (calculăm procentul pe loc)
         const topAsset = assets.reduce(
             (m, a) => (a.usd_value > m.usd_value ? a : m),
             assets[0],
@@ -71,7 +76,6 @@ export function StatsBar({ data }) {
         const topPercentage = totalValue > 0 ? (topAsset.usd_value / totalValue) * 100 : 0;
         const liveTop = liveOf(topAsset?.symbol);
 
-        // 🚨 FIX 3: Best 24H Performer (folosim .symbol)
         const bestPerformer = assets.reduce((best, a) => {
             const cur  = liveOf(a.symbol)?.price_change_percentage_24h ?? -Infinity;
             const prev = liveOf(best?.symbol)?.price_change_percentage_24h ?? -Infinity;
@@ -81,7 +85,6 @@ export function StatsBar({ data }) {
         const liveBest   = liveOf(bestPerformer?.symbol);
         const bestChange = liveBest?.price_change_percentage_24h ?? 0;
 
-        // 🚨 FIX 4: Worst 24H Performer
         const worstPerformer = assets.reduce((worst, a) => {
             const cur  = liveOf(a.symbol)?.price_change_percentage_24h ?? Infinity;
             const prev = liveOf(worst?.symbol)?.price_change_percentage_24h ?? Infinity;
@@ -98,13 +101,23 @@ export function StatsBar({ data }) {
         };
     }, [data, livePricesMap]);
 
-    if (!derived) return null;
+    const hasLivePrices = Object.keys(livePricesMap).length > 0;
+
+    useEffect(() => {
+        if (hasLivePrices && derived) {
+            AsyncStorage.setItem('@statsbar_cache', JSON.stringify(derived)).catch(() => {});
+        }
+    }, [derived, hasLivePrices]);
+
+    const finalStats = (hasLivePrices ? derived : cachedStats) || derived;
+
+    if (!finalStats) return null;
 
     const {
         topAsset, topPercentage, liveTop,
         bestPerformer, liveBest, bestChange,
         worstPerformer, liveWorst, worstChange
-    } = derived;
+    } = finalStats;
 
     const handlePress = (assetMetadata, liveData) => {
         if (!liveData) return;
@@ -118,7 +131,7 @@ export function StatsBar({ data }) {
             <StatCard
                 label="TOP HOLDING"
                 imageUrl={liveTop?.image}
-                ticker={topAsset?.symbol} // 🚨 Folosim .symbol
+                ticker={topAsset?.symbol}
                 color={topAsset?.color}
                 mainValue={topPercentage.toFixed(1) + '%'}
                 mainColor="#F1F5F9"

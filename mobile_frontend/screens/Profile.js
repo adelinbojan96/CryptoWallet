@@ -345,7 +345,13 @@ export default function ProfileScreen() {
                                     <Text style={styles.revealedKeyText}>{privateKey}</Text>
                                 </View>
                             ) : (
-                                <Text style={[styles.dots, { alignSelf: 'flex-end', marginTop: -20 }]}>•••••••••     </Text>
+                                <Text style={[
+                                    styles.dots, 
+                                    { alignSelf: 'flex-end', marginTop: -20 },
+                                    { letterSpacing: 5 },
+                                ]}>
+                                    {Platform.OS === 'ios' ? "•••••••••" : ""}     
+                                </Text>
                             )}
                         </View>
                     </TouchableOpacity>

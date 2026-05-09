@@ -66,6 +66,22 @@ export default function TransferScreen({ route }) {
     const searchInputRef = useRef(null);
 
     const { handleScroll } = useScrollHandler();
+    const spin = spinAnim.interpolate({
+        inputRange: [0, 1],
+        outputRange: ['0deg', '360deg']
+    });
+
+    useEffect(() => {
+        if (isLoadingAssets) {
+            spinAnim.setValue(0);
+            Animated.loop(
+                Animated.timing(spinAnim, { toValue: 1, duration: 1200, easing: Easing.linear, useNativeDriver: true })
+            ).start();
+        } else {
+            spinAnim.stopAnimation();
+        }
+        return () => spinAnim.stopAnimation();
+    }, [isLoadingAssets]);
 
     useEffect(() => {
         if (route.params?.scannedAddress) {
@@ -243,15 +259,6 @@ export default function TransferScreen({ route }) {
     const parsedAmount = parseFloat(amount || "0");
     const usdValue     = selectedAsset ? parsedAmount * selectedAsset.usdRate : 0;
     const canTransfer  = recipientAddress.length > 0 && parsedAmount > 0 && selectedAsset && parsedAmount <= selectedAsset.balance && isVerified;
-
-    if (isLoadingAssets) {
-        return (
-            <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
-                <View style={[styles.container, { justifyContent: 'center', alignItems: 'center' }]}><ActivityIndicator size="large" color="#C8E62E" /></View>
-                <BottomNav />
-            </SafeAreaView>
-        );
-    }
 
     if (!selectedAsset || availableAssets.length === 0) {
         return (
@@ -602,4 +609,11 @@ const styles = StyleSheet.create({
     loadingGif:  { width: 150, height: 150 },
     loadingText: { marginTop: 20, color: '#C8E62E', fontSize: 18, fontWeight: 'bold', fontFamily: 'monospace' },
     subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
+    starSegment: {
+        position: 'absolute',
+        width: 4,               // Grosimea razei
+        height: 14,             // Lungimea razei
+        borderRadius: 2,        // Capete rotunjite
+        backgroundColor: '#C8E62E', // Culoarea ta Lime
+    },
 });
