@@ -585,6 +585,6 @@ const styles = StyleSheet.create({
         zIndex: 999,
     },
     loadingGif:  { width: 140, height: 140 },
-    loadingText: { marginTop: 20, color: ACCENT, fontSize: 17, fontWeight: '700', fontFamily: 'monospace' },
+    loadingText: { marginTop: 20, color: ACCENT, fontSize: 14, fontWeight: '700', fontFamily: 'monospace' },
     loadingSub:  { color: '#64748B', fontSize: 12, marginTop: 8, fontFamily: 'monospace' },
 });

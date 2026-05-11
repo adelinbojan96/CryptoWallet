@@ -19,7 +19,9 @@ export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentA
             ]).start();
         }
     }, [isOpen]);
+    
     if (!isOpen) return null;
+    
     return (
         <Modal transparent visible={true} onRequestClose={onClose} animationType="none">
             <TouchableWithoutFeedback onPress={onClose}>
@@ -34,10 +36,10 @@ export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentA
                             </View>
                             <View style={styles.modalBody}>
                                 {assets.map((asset) => {
-                                    const isSelected = currentAsset?.symbol === asset.symbol;
+                                    const isSelected = currentAsset?.account_id === asset.account_id;
                                     return (
                                         <TouchableOpacity
-                                            key={asset.symbol}
+                                            key={asset.account_id} 
                                             activeOpacity={0.8}
                                             onPress={() => { onSelect(asset); onClose(); }}
                                             style={[styles.assetOption, isSelected ? styles.assetOptionSelected : null]}

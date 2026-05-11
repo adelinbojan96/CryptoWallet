@@ -33,9 +33,9 @@ import json
 
 load_dotenv()
 ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
-VISION_SERVICE_URL = os.environ.get("VISION_SERVICE_URL")
+ENCLAVE_SERVICE_URL = os.environ.get("ENCLAVE_SERVICE_URL", "http://zkp-calculator:8002")
 
-# Fernet key used for not seeing the mail address directly on db
+# FERNET key used for not seeing the mail address directly on db
 FERNET_KEY = os.environ.get("FERNET_KEY")
 AI_SERVICE_URL = os.environ.get("AI_SERVICE_URL")
 
@@ -66,7 +66,7 @@ class NotificationProxyConsumer(AsyncWebsocketConsumer):
         await self.accept()
         user_id = self.scope['url_route']['kwargs']['user_id']
         target_url = f"ws://notifications-service:8000/ws/notifications/{user_id}"
-        
+
         try:
             self.backend_ws = await websockets.connect(target_url)
             self.listen_task = asyncio.create_task(self.listen_to_backend())
@@ -92,6 +92,16 @@ class NotificationProxyConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'backend_ws'):
             await self.backend_ws.send(text_data)
 
+class ZkGenerateProofProxyView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, *args, **kwargs):
+        try:
+            response = requests.post(f"{ENCLAVE_SERVICE_URL}/generate-proof", json=request.data, timeout=120)
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "Enclave Service Unavailable", "details": str(e)}, status=503)
+
 class ZkInitiateProxyView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -102,11 +112,14 @@ class ZkInitiateProxyView(APIView):
         try:
             profile = UserProfile.objects.get(wallet_address__iexact=recipient_address)
             payload["receiver_id"] = profile.user.id
-            payload["receiver_public_key"] = profile.public_key
             payload["sender_id"] = request.user.id
             payload["sender_address"] = request.user.profile.wallet_address
 
             response = requests.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload)
+
+            if response.status_code != 200:
+                return Response(response.json(), status=response.status_code)
+
             zk_data = response.json()
 
             rmq_transfer_payload = {
@@ -114,34 +127,23 @@ class ZkInitiateProxyView(APIView):
                 "user_id": profile.user.id,
                 "pending_id": zk_data.get("pending_id"),
                 "encrypted_payload": payload.get("encrypted_payload"),
-                "sender_address": payload["sender_address"],
-                "sender_id": payload["sender_id"],
-                "token_id": payload.get("token_id")
             }
             publish_to_rabbitmq("notifications_exchange", rmq_transfer_payload)
 
-            if response.status_code == 200 and profile.expo_push_token:
+            if profile.expo_push_token:
                 push_payload = {
                     "to": profile.expo_push_token,
                     "sound": "default",
                     "title": "Incoming Transfer",
-                    "body": f"Transfer incoming from {payload['sender_address'][:6]}...",
-                    "data": {
-                        "type": "transfer_request",
-                        "pending_id": zk_data.get("pending_id"),
-                        "encrypted_payload": payload.get("encrypted_payload"),
-                        "sender_address": payload["sender_address"],
-                        "sender_id": payload["sender_id"],
-                        "receiver_id": payload["receiver_id"],
-                        "token_id": payload.get("token_id")
-                    }
+                    "body": f"Transfer incoming from {request.user.profile.wallet_address[:6]}...",
+                    "data": rmq_transfer_payload
                 }
                 try:
                     requests.post("https://exp.host/--/api/v2/push/send", json=push_payload, timeout=5)
-                except Exception:
-                    pass
+                except: pass
 
-            return Response(zk_data, status=response.status_code)
+            return Response(zk_data, status=200)
+
         except UserProfile.DoesNotExist:
             return Response({"error": "Recipient not found"}, status=404)
         except requests.exceptions.RequestException as e:
@@ -181,7 +183,6 @@ class ZkTradeProxyView(APIView):
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
-# finding accounts 
 class SyncAccountsProxyView(APIView):
     permission_classes = [AllowAny]
 
@@ -283,7 +284,7 @@ class RegisterView(APIView):
                 'password': data['password'],
                 'email': email_req,
                 'public_key': request.data.get('public_key', ''),
-                'wallet_address': wallet_req 
+                'wallet_address': wallet_req
             }
 
             signer = signing.TimestampSigner()
@@ -565,15 +566,15 @@ class ContactListView(APIView):
         except UserProfile.DoesNotExist:
             return Response({"error": "User with this address not found"}, status=404)
 
-def publish_to_rabbitmq(exchange_name, payload): 
+def publish_to_rabbitmq(exchange_name, payload):
     try:
         connection = pika.BlockingConnection(pika.ConnectionParameters(host=os.getenv("RABBITMQ_HOST", "localhost")))
         channel = connection.channel()
         channel.exchange_declare(exchange=exchange_name, exchange_type='fanout', durable=True)
 
         channel.basic_publish(
-            exchange=exchange_name, 
-            routing_key='',         
+            exchange=exchange_name,
+            routing_key='',
             body=json.dumps(payload),
             properties=pika.BasicProperties(delivery_mode=2)
         )
@@ -667,7 +668,7 @@ class MerkleLeavesProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkGetProofsProxyView(APIView):
-    permission_classes = [AllowAny] 
+    permission_classes = [AllowAny]
 
     def post(self, request, *args, **kwargs):
         try:
@@ -681,7 +682,7 @@ class PoolStatusProxyView(APIView):
     def get(self, request, *args, **kwargs):
         try:
             token_id = request.query_params.get('token_id', '0')
-            
+
             response = requests.get(f"{ZK_SERVICE_URL}/pool-status/?token_id={token_id}", timeout=10)
             return Response(response.json(), status=response.status_code)
         except requests.exceptions.RequestException as e:
@@ -696,7 +697,7 @@ class PublicTokensView(APIView):
             conn = psycopg2.connect(db_url)
             cursor = conn.cursor()
             cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE;")
-            
+
             tokens_info = []
             ui_colors = ["#22C55E", "#F7931A", "#627EEA", "#14F195", "#2A5ADA", "#8247E5"]
             r = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
@@ -704,7 +705,7 @@ class PublicTokensView(APIView):
             for row in cursor.fetchall():
                 t_id, slug, ticker, name = row
                 redis_data = r.get(f"price:{slug}")
-                current_price = 1.0 if t_id == 0 else 0.0 
+                current_price = 1.0 if t_id == 0 else 0.0
                 image_url = ""
 
                 if redis_data and t_id != 0:
@@ -723,7 +724,7 @@ class PublicTokensView(APIView):
                     "current_price": current_price,
                     "image": image_url
                 })
-                
+
             conn.close()
             return Response({"status": "success", "tokens": tokens_info})
         except Exception as e:

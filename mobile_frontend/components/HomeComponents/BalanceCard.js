@@ -58,10 +58,11 @@ export function BalanceCard({ username, wallet_address }) {
             Animated.spring(flipAnimation, {
                 toValue: 180, friction: 8, tension: 10, useNativeDriver: true
             }).start();
-
+            
+            /*
             setTimeout(() => {
                 refreshBalances(true); 
-            }, 100); 
+            }, 100); */
 
             interval = setInterval(() => {
                 setTimeLeft((prev) => {
@@ -80,7 +81,7 @@ export function BalanceCard({ username, wallet_address }) {
         }
 
         return () => clearInterval(interval);
-    }, [showDetails, refreshBalances]);
+    }, [showDetails]);
 
     useEffect(() => {
         const fetchFallbacks = async () => {

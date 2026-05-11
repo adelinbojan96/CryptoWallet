@@ -139,9 +139,7 @@ def give_gift_api(req: GiftRequest):
         r_proof, r_indices = get_merkle_proof(mid_leaves, req.account_id)
 
         # 5. ZKP Request
-        payload = {
-            "oldRoot": str(old_root),
-            "tokenId": "0",
+        private_inputs = {
             "amount": str(gift_amount),
             "fee": "0",
             "senderBalance": str(pool_state["balance"]),
@@ -149,13 +147,19 @@ def give_gift_api(req: GiftRequest):
             "senderNonce": str(pool_state["nonce"]),
             "receiverNonce": str(r_old_non),
             "senderSalt": str(pool_state["salt"]),
-            "receiverSalt": str(r_old_salt),
-            "senderPathElements": [str(x) for x in s_proof],
-            "senderPathIndices": [str(x) for x in s_indices],
-            "receiverPathElements": [str(x) for x in r_proof],
-            "receiverPathIndices": [str(x) for x in r_indices]
+            "receiverSalt": str(r_old_salt)
         }
+        enclave_pub_key = os.environ.get("ENCLAVE_PUB_KEY", "0x04ebf9fdac02205fedb110549404c5d8b9f140c3d19b59c43c521f39fbc2a4b60aa9906df72038ea05181fd27f8481828d3f4b978c16444dc8f81e653242f2deb0")
+        enclave_pub_hex = enclave_pub_key.replace('0x', '')
 
+        encrypted_payload_bytes = ecies.encrypt(enclave_pub_hex, json.dumps(private_inputs).encode('utf-8'))
+        encrypted_payload_hex = encrypted_payload_bytes.hex()
+        # 5, payoadadadadada
+        payload = {
+            "encrypted_payload": encrypted_payload_hex,
+            "s_idx": 0,
+            "r_idx": req.account_id
+        }
         res = requests.post(os.environ.get("FASTAPI_ZKP_URL") + "/generate-proof", json=payload).json()
         if res.get("status") != "success": raise Exception(f"ZKP Error: {res}")
 

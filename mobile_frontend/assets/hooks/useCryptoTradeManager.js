@@ -40,65 +40,52 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
     const executeSingleZkpTransfer = async (tokenData, senderConfig, receiverConfig, amountWei) => {
         const jwtToken = await SecureStore.getItemAsync('jwt_token');
         const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
-        const FASTAPI_URL = `${process.env.EXPO_PUBLIC_FASTAPI_ZKP_URL}/generate-proof`;
+        const FASTAPI_URL = `${GATEWAY_URL}/trade/generate-proof/`;
 
-        // DEBUG: Check if variables are loaded properly
         console.log(`\n--- STARTING ZKP TRANSFER FOR TOKEN ID: ${tokenData.id} ---`);
-        console.log(`[DEBUG] GATEWAY_URL: ${GATEWAY_URL}`);
-        console.log(`[DEBUG] FASTAPI_URL: ${FASTAPI_URL}`);
+        console.log(`[DEBUG] Transferring ${ethers.utils.formatUnits(amountWei, 18)} tokens from Acc ${senderConfig.accountId} to Acc ${receiverConfig.accountId}`);
 
         try {
-            console.log("[DEBUG] Fetching Merkle proofs from Gateway...");
-            const proofResp = await fetch(`${GATEWAY_URL}/trade/get-proofs/`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${jwtToken}` },
-                body: JSON.stringify({
-                    sender_account_id: senderConfig.accountId,
-                    receiver_account_id: receiverConfig.accountId,
-                    amount: amountWei,
-                    token_id: tokenData.id,
-                    sender_balance: senderConfig.balance,
-                    sender_salt: senderConfig.salt,
-                    sender_nonce: senderConfig.nonce
-                })
+            console.log("[DEBUG] Encrypting data for ZKP Calculator...");
+            
+            const privateInputsForEnclave = JSON.stringify({
+                tokenId: String(tokenData.id),
+                amount: String(amountWei),
+                fee: "0",
+                senderBalance: String(senderConfig.balance),
+                receiverBalance: String(receiverConfig.balance),
+                senderNonce: String(senderConfig.nonce),
+                receiverNonce: String(receiverConfig.nonce),
+                senderSalt: String(senderConfig.salt),
+                receiverSalt: String(receiverConfig.salt)
             });
 
-            if (!proofResp.ok) {
-                const errText = await proofResp.text();
-                console.error(`[ERROR] Proof fetch failed. Status: ${proofResp.status}, Text: ${errText}`);
-                throw new Error("Failed to fetch Merkle proofs.");
-            }
-            const treeData = await proofResp.json();
+            const enclavePubKey = process.env.EXPO_PUBLIC_ENCLAVE_PUB_KEY;
+            if (!enclavePubKey) throw new Error("EXPO_PUBLIC_ENCLAVE_PUB_KEY is missing from .env!");
+            const encryptedEnclavePayload = await WalletService.encryptDataForAddress(privateInputsForEnclave, enclavePubKey);
 
             console.log("[DEBUG] Generating ZKP from FastAPI...");
+            
             const zkpReq = await fetch(FASTAPI_URL, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
+                headers: { 
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${jwtToken}`
+                },
                 body: JSON.stringify({
-                    oldRoot: treeData.oldRoot,
-                    tokenId: tokenData.id.toString(),
-                    amount: amountWei,
-                    fee: "0",
-                    senderBalance: senderConfig.balance.toString(),
-                    receiverBalance: receiverConfig.balance.toString(),
-                    senderNonce: senderConfig.nonce.toString(),
-                    receiverNonce: receiverConfig.nonce.toString(),
-                    senderSalt: senderConfig.salt.toString(),
-                    receiverSalt: receiverConfig.salt.toString(),
-                    senderPathElements: treeData.senderProof,
-                    senderPathIndices: treeData.senderIndices,
-                    receiverPathElements: treeData.receiverProof,
-                    receiverPathIndices: treeData.receiverIndices
+                    encrypted_payload: encryptedEnclavePayload,
+                    s_idx: senderConfig.accountId,
+                    r_idx: receiverConfig.accountId
                 })
             });
 
             const zkpRes = await zkpReq.json();
             if (zkpRes.status !== "success") {
-                console.error("[ERROR] ZKP Generation Failed. Response:", zkpRes);
+                console.error("ZKP Fail Detail:", zkpRes);
                 throw new Error("ZKP Generation Failed.");
             }
 
-            console.log("[DEBUG] Encrypting new states...");
+            console.log("[DEBUG] Encrypting new states for L2...");
             const newSenderBalance = (BigInt(senderConfig.balance) - BigInt(amountWei)).toString();
             const newReceiverBalance = (BigInt(receiverConfig.balance) + BigInt(amountWei)).toString();
 
@@ -147,7 +134,6 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
             if (!submitResp.ok) {
                 const errorData = await submitResp.json();
-                console.error(`[ERROR] Trade validation failed on Gateway:`, errorData);
                 throw new Error(errorData.message || "Blockchain validation failed.");
             }
             
@@ -156,7 +142,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
         } catch (networkError) {
             console.error(`[NETWORK ERROR IN executeSingleZkpTransfer]:`, networkError.message);
-            throw networkError; // Throw it up so executeTrade can catch it
+            throw networkError;
         }
     };
 
@@ -166,19 +152,21 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         const cleanTop = (topAmount || "0").replace(',', '.');
         const cleanBottom = (bottomAmount || "0").replace(',', '.');
 
-        if (parseFloat(cleanTop) <= 0) {
+        if (parseFloat(cleanTop) <= 0 || parseFloat(cleanBottom) <= 0) {
             Alert.alert("Error", "Invalid amount");
             return;
         }
 
-        if (!usdAsset?.account_id) {
-            Alert.alert("Error", "USD Account not synchronized. Please load balances first.");
-            return;
-        }
+        const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+        const rawPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY;
+        const poolPublicKey = rawPoolKey.startsWith("0x") ? rawPoolKey : "0x" + rawPoolKey;
+        const myPublicKey = user.public_key || user.publicKey;
+        
+        const usdWei = ethers.utils.parseUnits(cleanTop, 18).toString();
+        const cryptoWei = ethers.utils.parseUnits(cleanBottom, 18).toString();
 
-        // --- NEW: Balance check before starting ---
+        const amountWeiToSend = isUsdToCoin ? usdWei : cryptoWei;
         const senderBalance = isUsdToCoin ? usdAsset?.raw_balance : targetCrypto?.raw_balance;
-        const amountWeiToSend = ethers.utils.parseUnits(cleanTop, 18).toString();
 
         if (BigInt(senderBalance || 0) < BigInt(amountWeiToSend)) {
             Alert.alert("Error", "Insufficient balance for this trade!");
@@ -188,18 +176,11 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         setIsTrading(true);
 
         try {
-            const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
-            const rawPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY;
-            const poolPublicKey = rawPoolKey.startsWith("0x") ? rawPoolKey : "0x" + rawPoolKey;
-            const myPublicKey = user.public_key || user.publicKey;
-
-            const cryptoAmountWei = ethers.utils.parseUnits(cleanBottom, 18).toString();
-
             const myUsdProfile = {
-                accountId: usdAsset.account_id,
-                balance: usdAsset.raw_balance,
-                salt: usdAsset.salt,
-                nonce: usdAsset.nonce,
+                accountId: usdAsset?.account_id || 0,
+                balance: usdAsset?.raw_balance || "0",
+                salt: usdAsset?.salt || "0",
+                nonce: usdAsset?.nonce || 0,
                 publicKey: myPublicKey
             };
 
@@ -215,7 +196,6 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 // ================= BUY (USD -> CRYPTO) =================
                 setTradeStatusText('Step 1/2: Sending USD to Liquidity Pool...');
                 
-                console.log(`[DEBUG] Fetching USD pool status: ${GATEWAY_URL}/pool-status/?token_id=0`);
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
                 const usdPoolData = await usdPoolResp.json();
@@ -229,22 +209,17 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     publicKey: poolPublicKey
                 };
 
-                await executeSingleZkpTransfer({ id: 0 }, myUsdProfile, poolUsdProfile, amountWeiToSend);
+                await executeSingleZkpTransfer({ id: 0 }, myUsdProfile, poolUsdProfile, usdWei); 
 
                 setTradeStatusText('Verifying blockchain sync (max 10s)...');
                 await waitForPoolSync(0, usdPoolData.encrypted_state);
 
                 setTradeStatusText(`Step 2/2: Receiving ${coin.symbol.toUpperCase()}...`);
                 
-                console.log(`[DEBUG] Fetching Crypto pool status: ${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
                 const cryptoPoolData = await cryptoPoolResp.json();
                 const decCryptoPool = await WalletService.decryptPoolState(cryptoPoolData.encrypted_state);
-
-                const receiverId = myCryptoProfile.accountId !== 0 
-                    ? myCryptoProfile.accountId 
-                    : cryptoPoolData.first_empty_id;
 
                 const poolCryptoProfile = {
                     accountId: cryptoPoolData.pool_account_id,
@@ -254,11 +229,14 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     publicKey: poolPublicKey
                 };
                 
+                const receiverId = myCryptoProfile.accountId !== 0 
+                    ? myCryptoProfile.accountId 
+                    : cryptoPoolData.first_empty_id;
+                    
                 const receiverSalt = myCryptoProfile.accountId !== 0 
                     ? myCryptoProfile.salt 
                     : cryptoPoolData.first_empty_salt;
 
-                // --- NEW: Nonce fix for empty slots ---
                 const myTargetCryptoProfile = { 
                     ...myCryptoProfile, 
                     accountId: receiverId,
@@ -266,16 +244,16 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: myCryptoProfile.accountId === 0 ? 0 : myCryptoProfile.nonce 
                 };
 
-                await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoAmountWei);
+                await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoWei); // Primesc `cryptoWei`
 
             } else {
                 // ================= SELL (CRYPTO -> USD) =================
-                if (myCryptoProfile.accountId === 0) {
+                if (myCryptoProfile.accountId === 0 || BigInt(myCryptoProfile.balance) === 0n) {
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }
+
                 setTradeStatusText(`Step 1/2: Sending ${coin.symbol.toUpperCase()} to Pool...`);
                 
-                console.log(`[DEBUG] Fetching Crypto pool status: ${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
                 const cryptoPoolData = await cryptoPoolResp.json();
@@ -288,14 +266,14 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: decCryptoPool.nonce,
                     publicKey: poolPublicKey
                 };
-                await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, amountWeiToSend);
+                
+                await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, cryptoWei); // Trimit `cryptoWei`
 
                 setTradeStatusText('Verifying blockchain sync (max 10s)...');
                 await waitForPoolSync(coin.token_id, cryptoPoolData.encrypted_state);
 
                 setTradeStatusText('Step 2/2: Receiving USD from Pool...');
                 
-                console.log(`[DEBUG] Fetching USD pool status: ${GATEWAY_URL}/pool-status/?token_id=0`);
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
                 const usdPoolData = await usdPoolResp.json();
@@ -317,7 +295,10 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     ? myUsdProfile.salt 
                     : usdPoolData.first_empty_salt;
 
-                // --- NEW: Nonce fix for empty slots ---
+                if (!receiverUsdId) {
+                     throw new Error("There are no free slots on the server.");
+                }
+
                 const myTargetUsdProfile = { 
                     ...myUsdProfile, 
                     accountId: receiverUsdId,
@@ -325,7 +306,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: myUsdProfile.accountId === 0 ? 0 : myUsdProfile.nonce
                 };
 
-                await executeSingleZkpTransfer({ id: 0 }, poolUsdProfile, myTargetUsdProfile, cryptoAmountWei);
+                await executeSingleZkpTransfer({ id: 0 }, poolUsdProfile, myTargetUsdProfile, usdWei); 
             }
 
             const newTx = {
@@ -342,12 +323,11 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
             Alert.alert("Success", "Atomic ZKP Swap completed successfully!");
             DeviceEventEmitter.emit('REFRESH_BALANCES');
-            refreshBalances(true);
+            if(refreshBalances) refreshBalances(true);
 
         } catch (error) {
             console.error("\n--- MAIN TRADE CATCH BLOCK ---");
             console.error("Trade Error Message:", error.message);
-            // This is the important part: see if it crashed before even making the request!
             Alert.alert("Swap Failed", error.message);
         } finally {
             setIsTrading(false);

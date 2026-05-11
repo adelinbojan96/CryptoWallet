@@ -169,7 +169,7 @@ export default function Login({ navigation }) {
                 <View style={styles.googleLoginView}>
                     <TouchableOpacity style={styles.googleButton} onPress={handleGoogleLogin}>
                         <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
-                        <Text style={styles.googleButtonText}>   LOG WITH GOOGLE</Text>
+                        <Text style={styles.googleButtonText}>LOGIN WITH GOOGLE</Text>
                     </TouchableOpacity>
                 </View>
 
@@ -177,7 +177,7 @@ export default function Login({ navigation }) {
                     <TouchableOpacity onPress={() => {navigation.navigate('Register')}}>
                         <Text style={styles.registerText}>
                             <Text style={styles.highlightText}>Register here</Text>
-                            {'\n'}if you do not have an account.
+                            {'\n'} if you do not have an account.
                         </Text>
                     </TouchableOpacity>
                 </View>
@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
         borderRadius: 10, 
         color: '#0F1B2D', 
         fontSize: normalize(14), 
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        fontFamily: 'monospace', 
         paddingHorizontal: wp(5),
         ...Platform.select({
             ios: {
@@ -320,13 +320,11 @@ const styles = StyleSheet.create({
         shadowRadius: 3.84,
     },
     ethereumIcon: { 
-        // Android Smaller: normalize(20), iOS: normalize(25)
         width: Platform.select({ ios: normalize(25), android: normalize(20) }), 
         height: Platform.select({ ios: normalize(25), android: normalize(20) }), 
         marginRight: 10 
     },
     googleIcon: { 
-        // Android Smaller: normalize(14), iOS: normalize(18)
         width: Platform.select({ ios: normalize(18), android: normalize(14) }), 
         height: Platform.select({ ios: normalize(18), android: normalize(14) }), 
         marginRight: 10 
@@ -337,9 +335,9 @@ const styles = StyleSheet.create({
     },
     registerText: { 
         color: 'rgba(255,255,255,0.7)', 
-        // iOS Bigger
-        fontSize: Platform.select({ ios: normalize(13), android: normalize(11) }), 
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' 
+        fontSize: Platform.select({ ios: normalize(13), android: normalize(11) }),
+        letterSpacing: 1.4, 
+        fontFamily: 'monospace' 
     },
     buttonText: { 
         color: '#0F1B2D', 
@@ -351,7 +349,6 @@ const styles = StyleSheet.create({
     googleButtonText: { 
         color: '#0F1B2D', 
         fontWeight: '900', 
-        // iOS Bigger
         fontSize: Platform.select({ ios: normalize(12), android: normalize(9) }), 
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
         letterSpacing: 1 

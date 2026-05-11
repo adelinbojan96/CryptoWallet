@@ -95,7 +95,7 @@ export default function TransferScreen({ route }) {
             if (!selectedAsset) {
                 setSelectedAsset(availableAssets[0]);
             } else {
-                const freshAsset = availableAssets.find(a => a.symbol === selectedAsset.symbol);
+                const freshAsset = availableAssets.find(a => a.account_id === selectedAsset.account_id);
                 if (freshAsset && freshAsset.image !== selectedAsset.image) {
                     setSelectedAsset(freshAsset);
                 }
@@ -120,7 +120,7 @@ export default function TransferScreen({ route }) {
         } else {
             spinAnim.stopAnimation();
         }
-    }, [isGeneratingProof]);
+    }, [isGeneratingProof])
 
     const handleSearchFocus = () => {
         setIsSearchFocused(true);
@@ -170,6 +170,11 @@ export default function TransferScreen({ route }) {
         setIsGeneratingProof(true); 
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
+            if (!token) {
+                Alert.alert("Error", "Session expired. Please log in again.");
+                setIsGeneratingProof(false);
+                return;
+            }
 
             let weiAmount = "0";
             if (isMax) {
@@ -179,6 +184,7 @@ export default function TransferScreen({ route }) {
                 weiAmount = parseUnits(amount || "0", 18).toString();
             }
 
+            console.log("[DEBUG] Fetching info for:", recipientAddress);
             const userReq = await fetch(
                 `${process.env.EXPO_PUBLIC_GATEWAY_URL}/user-info/?address=${recipientAddress}`,
                 { headers: { 'Authorization': `Bearer ${token}` } }
@@ -202,8 +208,9 @@ export default function TransferScreen({ route }) {
                 symbol: selectedAsset.symbol, 
                 token_id: selectedAsset.token_id,
                 sender_account_id: selectedAsset.account_id,
+                sender_address: user.wallet_address,
                 sender_pub_key: user.public_key || user.publicKey, 
-                sender_balance: selectedAsset.raw_balance || "0",
+                sender_balance: selectedAsset.raw_balance || "0", 
                 sender_salt: selectedAsset.salt || "0", 
                 sender_nonce: selectedAsset.nonce || 0,
             });
@@ -214,11 +221,11 @@ export default function TransferScreen({ route }) {
             const signed_message = `ZK_TRANSFER:${Date.now()}`;
             const signature = await wallet.signMessage(signed_message);
 
+            // payload == networkPayload
             const payload = {
                 recipient_address: recipientAddress, 
+                receiver_id: userData.id, 
                 encrypted_payload: encryptedVault,
-                token_id: selectedAsset.token_id, 
-                sender_public_key: user.public_key || user.publicKey,
                 signed_message: signed_message, 
                 signature: signature            
             };
@@ -257,7 +264,19 @@ export default function TransferScreen({ route }) {
     };
 
     const parsedAmount = parseFloat(amount || "0");
-    const usdValue     = selectedAsset ? parsedAmount * selectedAsset.usdRate : 0;
+    let currentPrice = 0;
+    if (selectedAsset) {
+        if (selectedAsset.symbol?.toUpperCase() === 'USD') {
+            currentPrice = 1;
+        } else {
+            const liveCoinData = Object.values(livePricesMap).find(
+                c => c.symbol?.toLowerCase() === selectedAsset.symbol?.toLowerCase()
+            );
+            currentPrice = liveCoinData ? liveCoinData.current_price : 0;
+        }
+    }
+    const usdValue = parsedAmount * currentPrice;
+
     const canTransfer  = recipientAddress.length > 0 && parsedAmount > 0 && selectedAsset && parsedAmount <= selectedAsset.balance && isVerified;
 
     if (!selectedAsset || availableAssets.length === 0) {

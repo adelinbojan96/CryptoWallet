@@ -1,5 +1,5 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { View, Text, StyleSheet, Dimensions, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, Dimensions, TouchableOpacity, ScrollView } from 'react-native';
 import { LineChart } from 'react-native-chart-kit';
 import { useLivePrices } from '../../assets/hooks/useLivePrices';
 import { useCostBasis } from '../../assets/hooks/useCostBasis';
@@ -35,7 +35,7 @@ function downsample(arr, target = 80) {
     return result;
 }
 
-export function ValueCard({ data }) {
+export function ValueCard({ data = { totalUsdValue: 0, allAssets: [] } }) {
     const [activePeriod, setActivePeriod] = useState('7D');
     const livePricesMap = useLivePrices('ALL');
     const { costBasis } = useCostBasis();
@@ -51,12 +51,35 @@ export function ValueCard({ data }) {
         const currentTotal = data?.totalUsdValue ?? 0;
         const allAssets = data?.allAssets ?? [];
 
+        const selectedPeriod = PERIODS.find(p => p.label === activePeriod);
+        const targetPoints = selectedPeriod?.points ?? 80;
+        const labels = new Array(targetPoints).fill('');
+        const now = new Date();
+        
+        if (activePeriod === '24H') {
+            for (let i = 0; i < targetPoints; i += 3) { 
+                const date = new Date(now.getTime() - (targetPoints - 1 - i) * 60 * 60 * 1000);
+                labels[i] = `${date.getHours()}:00`;
+            }
+        } else if (activePeriod === '7D') {
+            const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+            const step = Math.floor(targetPoints / 7); 
+            for (let i = 0; i < targetPoints; i += step) {
+                const date = new Date(now.getTime() - (targetPoints - 1 - i) * (7 / targetPoints) * 24 * 60 * 60 * 1000);
+                labels[i] = days[date.getDay()];
+            }
+        }
+        
+        const chartLabels = labels; 
+
         if (allAssets.length === 0) {
             return {
                 currentTotal,
-                profitAbs: 0, profitPct: 0, isProfit: true,
-                chartData: new Array(80).fill(0.0001),
-                chartLabels: new Array(80).fill(''),
+                profitAbs: 0, 
+                profitPct: 0, 
+                isProfit: true,
+                chartData: new Array(targetPoints).fill(0.0001), 
+                chartLabels,
             };
         }
 
@@ -95,9 +118,7 @@ export function ValueCard({ data }) {
                 }
             }
         });
-
-        const selectedPeriod = PERIODS.find(p => p.label === activePeriod);
-        const targetPoints = selectedPeriod?.points ?? 80;
+        
         const sliced = rawPrices.length > targetPoints
             ? rawPrices.slice(rawPrices.length - targetPoints)
             : rawPrices;
@@ -116,7 +137,7 @@ export function ValueCard({ data }) {
         return {
             currentTotal, profitAbs, profitPct, isProfit,
             chartData,
-            chartLabels: new Array(chartData.length).fill(''),
+            chartLabels, 
         };
     }, [data, livePricesMap, costBasis, activePeriod]);
 
@@ -140,7 +161,11 @@ export function ValueCard({ data }) {
         backgroundGradientFromOpacity : 0,
         backgroundGradientToOpacity   : 0,
         color       : (opacity = 1) => `rgba(${accentRgb},${opacity})`,
-        labelColor  : () => 'transparent',
+        labelColor: (opacity = 1) => `rgba(148, 163, 184, ${opacity})`,
+        propsForLabels: {
+            fontSize: 10,
+            fontWeight: '600',
+        },
         strokeWidth : 2,
         propsForDots: { r: '0' },
         propsForBackgroundLines: { strokeWidth: 0 },
@@ -184,47 +209,55 @@ export function ValueCard({ data }) {
             </View>
 
             <View style={styles.chartWrapper}>
-                <LineChart
-                    data={{ labels: chartLabels, datasets: [{ data: chartData }] }}
-                    width={screenWidth + 32}
-                    height={130}
-                    chartConfig={chartConfig}
-                    bezier
-                    style={styles.chart}
-                    withInnerLines={false}
-                    withOuterLines={false}
-                    withDots={false}
-                    withShadow
-                    withHorizontalLabels={false}
-                    withVerticalLabels={false}
-                    fromZero={false}
-                />
+                <ScrollView horizontal={true} showsHorizontalScrollIndicator={false}>
+                    <LineChart
+                        data={{ labels: chartLabels, datasets: [{ data: chartData }] }}
+                        width={activePeriod === '24H' ? screenWidth + 56 : screenWidth + 20}
+                        height={160}
+                        chartConfig={chartConfig}
+                        bezier
+                        style={styles.chart}
+                        withInnerLines={false}
+                        withOuterLines={false}
+                        withDots={false}
+                        withShadow
+                        withHorizontalLabels={false}
+                        withVerticalLabels={true} 
+                        fromZero={false}
+                        verticalLabelRotation={0} 
+                        xLabelsOffset={-10}
+                    />
+                </ScrollView>
             </View>
             <View style={styles.divider} />
             <View style={styles.periodRow}>
-                {PERIODS.map((p) => {
-                    const isActive = activePeriod === p.label;
-                    return (
-                        <TouchableOpacity
-                            key={p.label}
-                            style={[
-                                styles.periodBtn,
-                                isActive && { backgroundColor: accentColor + '22', borderColor: accentColor + '55' },
-                            ]}
-                            onPress={() => setActivePeriod(p.label)}
-                            activeOpacity={0.7}
-                        >
-                            <Text style={[
-                                styles.periodText,
-                                isActive
-                                    ? { color: accentColor, fontWeight: '700' }
-                                    : { color: '#475569' },
-                            ]}>
-                                {p.label}
-                            </Text>
-                        </TouchableOpacity>
-                    );
-                })}
+                <Text style={styles.graphLabel}>TREND GRAPH</Text>
+
+                <View style={styles.buttonGroup}>
+                    {PERIODS.map((p) => {
+                        const isActive = activePeriod === p.label;
+                        return (
+                            <TouchableOpacity
+                                key={p.label}
+                                style={[
+                                    styles.periodBtn,
+                                    isActive && { backgroundColor: accentColor + '22', borderColor: accentColor + '55' },
+                                ]}
+                                onPress={() => setActivePeriod(p.label)}
+                                activeOpacity={0.7}
+                            >
+                                <Text style={[
+                                    styles.periodText,
+                                    isActive
+                                        ? { color: accentColor, fontWeight: '700' }
+                                        : { color: '#475569' },
+                                ]}>
+                                    {p.label}
+                                </Text>
+                            </TouchableOpacity>
+                        );
+                    })}
+                </View>
             </View>
         </View>
     );
@@ -240,9 +273,9 @@ const styles = StyleSheet.create({
     plRow       : { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, marginBottom: 14 },
     plArrow     : { fontSize: 13, marginRight: 5 },
     plAbs       : { fontSize: 18, fontWeight: '700', letterSpacing: -0.5 },
-    trendLabel  : { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1 },
+    trendLabel  : { fontSize: 14, fontWeight: '400', textAlign: 'right', flex: 1, letterSpacing: 1.2},
     chartWrapper: { width: screenWidth, overflow: 'hidden' },
-    chart       : { paddingRight: 0, marginLeft: -16, marginBottom: -10 },
+    chart       : {paddingRight: -30, marginLeft: -15, marginBottom: -10, paddingLeft: -10, },
     periodRow   : { 
         flexDirection: 'row', 
         justifyContent: 'flex-end', 
@@ -254,9 +287,28 @@ const styles = StyleSheet.create({
     periodBtn   : { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, borderWidth: 1, borderColor: 'transparent',},
     periodText  : { fontSize: 14, letterSpacing: 0.1 },
     divider     : { 
-        height: 1, 
+        height: 0.5, 
         backgroundColor: 'rgba(42,59,85,0.45)', 
         marginHorizontal: 24, 
-        marginTop: 15 
+        marginTop: 25 
+    },
+
+    periodRow: { 
+        flexDirection: 'row', 
+        justifyContent: 'space-between', 
+        alignItems: 'center', 
+        paddingHorizontal: 24, 
+        marginTop: 10, 
+    },
+    buttonGroup: {
+        flexDirection: 'row',
+        gap: 4, 
+    },
+    graphLabel: {
+        color: '#64748B',
+        fontSize: 10, 
+        fontWeight: '600', 
+        letterSpacing: 1.1,
+        textTransform: 'uppercase'
     },
 });

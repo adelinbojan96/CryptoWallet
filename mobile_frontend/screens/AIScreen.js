@@ -253,8 +253,8 @@ export default function AIScreen({root}) {
           </TouchableOpacity>
 
           <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>AI Assistant</Text>
-            <Text style={styles.headerName}>VOLA</Text>
+            <Text style={styles.headerTitle}>AI Assistant </Text>
+            <Text style={styles.headerName}>VOLA </Text>
           </View>
         </View>
 
@@ -408,7 +408,7 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     color: '#d4ff00',
-    fontSize: 10,
+    fontSize: Platform.select({ios: 10, android: 8}),
     letterSpacing: 2,
     textTransform: 'uppercase',
   },
@@ -476,9 +476,9 @@ const styles = StyleSheet.create({
   footerSettings: {
     textAlign: 'center',
     color: '#d4ff0085',
-    fontSize: 10,
+    fontSize: 9,
     paddingTop: 20,
-    marginBottom: -10,
+    marginBottom: -20,
     letterSpacing: 1,
     textTransform: 'uppercase',
   },

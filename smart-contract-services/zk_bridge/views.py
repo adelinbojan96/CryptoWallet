@@ -64,31 +64,31 @@ atexit.register(lambda: hash_proc.terminate())
 def safe_hash_command(command):
     global hash_proc
     max_retries = 3
-    
+
     for attempt in range(max_retries):
         try:
             if hash_proc is None or hash_proc.poll() is not None:
                 hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-                time.sleep(0.2) 
-                
+                time.sleep(0.2)
+
             hash_proc.stdin.write(command + "\n")
             hash_proc.stdin.flush()
             result = hash_proc.stdout.readline().strip()
-            
+
             if result:
                 return result
             else:
                 raise Exception("Empty response from hash daemon")
-                
+
         except Exception as e:
             print(f"Hash daemon error (attempt {attempt+1}/{max_retries}): {e}")
             if hash_proc:
                 hash_proc.terminate()
-            hash_proc = None 
-            
+            hash_proc = None
+
             if attempt == max_retries - 1:
                 return "ERROR"
-            time.sleep(0.3) 
+            time.sleep(0.3)
 
 def get_commitment(token_id, balance, salt, nonce):
     res = safe_hash_command(f"commit {token_id} {balance} {salt} {nonce}")
@@ -125,7 +125,7 @@ def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiv
     pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
     pB = [[int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])], [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]]
     pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
-    
+
     pub_sigs = [int(x) for x in pub_signals]
 
     enc_s_bytes = bytes.fromhex(enc_sender.replace('0x', ''))
@@ -140,14 +140,14 @@ def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiv
         "from": my_address,
         "nonce": w3.eth.get_transaction_count(my_address)
     })
-    
+
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
     tx_receipt = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
-    
+
     receipt = w3.eth.wait_for_transaction_receipt(tx_receipt)
     if receipt.status == 0:
         raise Exception("Transaction execution failed on-chain (Revert)")
-        
+
     return tx_receipt.hex()
 
 @csrf_exempt
@@ -230,30 +230,10 @@ def initiate_transfer(request):
         r.setex(f"used_notif_sig:{user_signature}", 120, "1")
 
         pending_id = str(uuid.uuid4())
-        pending_doc = {
-            "pending_id": pending_id,
-            "sender_id": data["sender_id"],
-            "receiver_id": data["receiver_id"],
-            "encrypted_payload": data["encrypted_payload"],
-            "sender_address": data["sender_address"],
-            "token_id": int(data.get("token_id", 0)),
-            "sender_current_balance": data.get("sender_current_balance", "0"),
-            "sender_salt": data.get("sender_salt", "0"),
-            "sender_nonce": data.get("sender_nonce", 0),
-            "status": "pending",
-            "timestamp": datetime.now(timezone.utc).isoformat()
-        }
 
-        rabbitmq_host = os.getenv("RABBITMQ_HOST", "rabbitmq")
-        connection = pika.BlockingConnection(pika.ConnectionParameters(host=rabbitmq_host))
-        channel = connection.channel()
-        queue_name = f"pending_transfers_user_{data['receiver_id']}"
-
-        channel.queue_declare(queue=queue_name, durable=True, arguments={'x-message-ttl': 172800000})
-        channel.basic_publish(exchange='', routing_key=queue_name, body=json.dumps(pending_doc), properties=pika.BasicProperties(delivery_mode=2))
-        connection.close()
-
+        # Pachetul se duce inapoi catre Gateway
         return JsonResponse({"status": "success", "pending_id": pending_id})
+
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
@@ -344,6 +324,7 @@ def accept_transfer(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
 @csrf_exempt
 def execute_zk_trade(request):
     if request.method != "POST":
@@ -385,7 +366,7 @@ def execute_zk_trade(request):
                 root_doc = db.merkle_tree.find_one()
                 db_root = str(root_doc.get("root"))
                 proof_old_root = str(zk_data["publicSignals"][OLD_ROOT_IDX])
-                
+
                 print(f"[GATEWAY-DEBUG] 🔍 Checking Roots:", flush=True)
                 print(f"[GATEWAY-DEBUG]    DB Root:    {db_root}", flush=True)
                 print(f"[GATEWAY-DEBUG]    Proof Root: {proof_old_root}", flush=True)
@@ -396,9 +377,9 @@ def execute_zk_trade(request):
                     return JsonResponse({"status": "error", "message": "Root has changed. Regenerate proof!"}, status=400)
 
                 print(f"[GATEWAY-DEBUG] 🚀 Sending to Blockchain...", flush=True)
-                
+
                 tx_hash = submit_client_proof_to_blockchain(zk_data["proof"], zk_data["publicSignals"], zk_data["enc_sender"], zk_data["enc_receiver"])
-                
+
                 print(f"[GATEWAY-DEBUG] ✅ Blockchain Success! TX: {tx_hash}", flush=True)
 
                 print(f"[GATEWAY-DEBUG] 💾 Updating MongoDB...", flush=True)
@@ -414,7 +395,7 @@ def execute_zk_trade(request):
         except redis.exceptions.LockError:
             print(f"[GATEWAY-DEBUG] ❌ Redis Lock Error (Busy)", flush=True)
             return JsonResponse({"status": "error", "message": "Network is busy. Please try again."}, status=503)
-            
+
         except Exception as b_err:
             # Prindem eroarea de la Blockchain AICI
             print(f"[GATEWAY-DEBUG] ❌ BLOCKCHAIN/EXECUTION ERROR: {str(b_err)}", flush=True)
@@ -424,7 +405,7 @@ def execute_zk_trade(request):
         print(f"[GATEWAY-DEBUG] 💥 CRITICAL ERROR: {str(e)}", flush=True)
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-        
+
 @csrf_exempt
 def get_merkle_leaves(request):
     if request.method != "GET":
@@ -443,29 +424,13 @@ def get_transfer_proofs(request):
     data = json.loads(request.body)
     s_idx = int(data.get('sender_account_id', 0))
     r_idx = int(data.get('receiver_account_id', 0))
-    amount = int(data.get('amount', 0))
-    token_id = int(data.get('token_id', 0))
-    sender_balance = int(data.get('sender_balance', 0))
-    sender_salt = data.get('sender_salt', '0')
-    sender_nonce = int(data.get('sender_nonce', 0))
 
     accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
-    zero_comm = get_commitment(0, 0, 0, 0)
-    leaves = [zero_comm] * 256
-    for acc in accounts_cursor:
-        leaves[acc["account_id"]] = acc["commitment"]
+    leaves = [acc["commitment"] for acc in accounts_cursor]
 
     s_proof, s_indices = get_merkle_proof(leaves, s_idx)
+    r_proof, r_indices = get_merkle_proof(leaves, r_idx)
     old_root = build_tree_and_root(leaves)
-
-    new_s_balance = sender_balance - amount
-    new_s_nonce = sender_nonce + 1
-    new_s_comm = get_commitment(token_id, new_s_balance, sender_salt, new_s_nonce)
-
-    mid_leaves = leaves.copy()
-    mid_leaves[s_idx] = new_s_comm
-
-    r_proof, r_indices = get_merkle_proof(mid_leaves, r_idx)
 
     return JsonResponse({
         "oldRoot": str(old_root),
@@ -483,7 +448,7 @@ def sync_accounts(request):
         last_id = int(request.GET.get('last_id', -1))
         accounts_cursor = db.accounts.find({
             "account_id": {"$gt": last_id},
-            "encrypted_state": {"$ne": ""} 
+            "encrypted_state": {"$ne": ""}
         }).sort("account_id", 1).limit(500)
 
         updates = []
@@ -494,7 +459,7 @@ def sync_accounts(request):
             })
 
         return JsonResponse({
-            "status": "success", 
+            "status": "success",
             "updates": updates,
             "has_more": len(updates) == 500
         })
@@ -507,14 +472,14 @@ def zk_register_empty(request):
     try:
         first_empty = db.accounts.find_one({
             "account_id": {"$gte": 32},
-            "encrypted_state": "" 
+            "encrypted_state": ""
         })
-        
+
         if not first_empty:
             return JsonResponse({"status": "error", "message": "No slots left in the tree"}, status=400)
 
         return JsonResponse({
-            "status": "success", 
+            "status": "success",
             "account_id": first_empty["account_id"]
         })
     except Exception as e:

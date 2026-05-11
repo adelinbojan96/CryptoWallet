@@ -19,9 +19,7 @@ import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
 import * as SecureStore from 'expo-secure-store';
 import * as Clipboard from 'expo-clipboard';
-import { ethers } from 'ethers';
 
-// Helperi pentru Responsivitate
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const widthBaseScale = SCREEN_WIDTH / 375;
 const heightBaseScale = SCREEN_HEIGHT / 812;
@@ -206,7 +204,7 @@ export default function Register({ navigation }) {
                 <Image source={require("../assets/background_register.png")} style={styles.topRightWave} />
                 
                 <View style={styles.titleContainer}>
-                    <Text style={styles.title}>Register Account</Text>
+                    <Text style={styles.title}>Register  Account</Text>
                 </View>
 
                 <View style={styles.scrollWindow}>
@@ -229,11 +227,20 @@ export default function Register({ navigation }) {
                         <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER  ACCOUNT"}</Text>
                     </TouchableOpacity>
                 </View>
-
+                {/* 
                 <View style={styles.googleRegisterView}>
                     <TouchableOpacity style={styles.googleButton} onPress={handleDevAutologin} disabled={isLoading}>
                         <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
                         <Text style={styles.googleButtonText}>DEV AUTOLOGIN</Text>
+                    </TouchableOpacity>
+                </View>
+                */}
+
+                <View style={styles.loginView}>
+                    <TouchableOpacity onPress={() => {navigation.navigate('Login')}}>
+                        <Text style={styles.loginText}>
+                            Go back to Login
+                        </Text>
                     </TouchableOpacity>
                 </View>
 
@@ -306,14 +313,14 @@ const styles = StyleSheet.create({
     },
     titleContainer: { 
         alignSelf: 'flex-start', 
-        paddingTop: hp(8), 
-        paddingLeft: wp(5) 
+        paddingTop: hp(11), 
+        paddingLeft: Platform.select({ ios: wp(20), android: wp(17)}), 
     },
     title: { 
-        fontSize: Platform.select({ ios: normalize(30), android: normalize(22) }), 
+        fontSize: Platform.select({ ios: normalize(30), android: normalize(21) }), 
         fontWeight: 'bold', 
         color: '#0F1B2D', 
-        fontFamily: Platform.OS === 'ios' ? 'Farah' : 'sans-serif-medium' 
+        fontFamily: 'Farah' 
     },
     scrollWindow: { 
         height: hp(38), 
@@ -328,7 +335,7 @@ const styles = StyleSheet.create({
         borderRadius: 10, 
         color: '#0F1B2D', 
         fontSize: normalize(14), 
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
+        fontFamily: 'monospace', 
         paddingHorizontal: wp(5),
         ...Platform.select({
             ios: { shadowColor: '#000', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.25, shadowRadius: 3.84 },
@@ -357,8 +364,6 @@ const styles = StyleSheet.create({
     },
     googleIcon: { width: normalize(20), height: normalize(20), marginRight: 10 },
     googleButtonText: { color: '#0F1B2D', fontWeight: '900', fontSize: normalize(10), letterSpacing: 1 },
-
-    // Modal Styles
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.85)', justifyContent: 'center', alignItems: 'center' },
     modalContent: { 
         width: wp(85), backgroundColor: '#0F1B2D', borderRadius: 20, 
@@ -385,7 +390,16 @@ const styles = StyleSheet.create({
         borderRadius: 10, marginBottom: hp(1), width: '100%', alignItems: 'center', justifyContent: 'center' 
     },
 
-    // Loading Styles
+    loginView: { 
+        alignItems: 'center', 
+        marginTop: hp(3) 
+    },
+    loginText: { 
+        color: 'rgba(255,255,255,0.7)', 
+        fontSize: Platform.select({ ios: normalize(13), android: normalize(11) }),
+        letterSpacing: 1.4, 
+        fontFamily: 'monospace' 
+    },
     loadingContainer: { 
         position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, 
         backgroundColor: 'rgba(15, 27, 45, 0.95)', justifyContent: 'center', 

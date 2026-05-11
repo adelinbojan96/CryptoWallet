@@ -114,15 +114,11 @@ export const WalletService = {
     },
     decryptData: async (encryptedHex) => {
         try {
-            // Refolosim logica de decriptare L1 pe care o ai deja
             const decryptedStr = await WalletService.decryptL1Data(encryptedHex);
-            
-            // 🚨 FOARTE IMPORTANT: Datele din baza de date sunt JSON-uri (balanță, salt, nonce)
-            // Trebuie să transformăm string-ul înapoi în obiect
             return JSON.parse(decryptedStr);
         } catch (error) {
             console.error("Decryption or Parsing failed:", error);
-            return null; // Returnăm null ca să știm că acest slot nu e al nostru
+            return null; 
         }
     }
 };

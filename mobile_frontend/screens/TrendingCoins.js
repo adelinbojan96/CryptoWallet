@@ -11,11 +11,8 @@ const screenWidth = Dimensions.get('window').width;
 export default function TrendingListScreen() {
     const navigation = useNavigation();
     const liveData = useLivePrices('ALL');
-    
-    // 🚨 1. Inițializăm cu placeholders pentru a evita un ecran gol urât
     const [cachedTrending, setCachedTrending] = useState(new Array(8).fill(null));
 
-    // 🚨 2. Încărcăm cache-ul imediat ce se deschide ecranul
     useEffect(() => {
         const loadCache = async () => {
             try {
@@ -31,8 +28,6 @@ export default function TrendingListScreen() {
     const trendingCoins = useMemo(() => {
         const coinsArray = Object.values(liveData).filter(coin => coin && coin.current_price > 0);
         
-        // 🚨 REGULA DE AUR: Dacă WebSocket-ul a trimis sub 15 monede, NU actualizăm UI-ul.
-        // Folosim ce avem în cache pentru a păstra interfața stabilă.
         if (coinsArray.length < 15) {
             return cachedTrending;
         }
@@ -64,16 +59,14 @@ export default function TrendingListScreen() {
 
         const result = scoredCoins
             .sort((a, b) => b.trendingScore - a.trendingScore)
-            .slice(0, 10); // Aici am pus 10 ca să se vadă că e "Listă"
+            .slice(0, 10); 
 
-        // 🚨 SALVĂM ÎN CACHE PENTRU DATA VIITOARE
         AsyncStorage.setItem('@trending_list_full_cache', JSON.stringify(result));
 
         return result;
     }, [liveData, cachedTrending]);
 
     const renderItem = ({ item: coin, index }) => {
-        // 🚨 Dacă monedele încă se încarcă de pe net și nu avem cache, arătăm Shimmer/Placeholder
         if (!coin) {
             return (
                 <View style={styles.cardPlaceholder}>
@@ -139,7 +132,6 @@ export default function TrendingListScreen() {
                     columnWrapperStyle={styles.columnWrapper}
                     numColumns={2}
                     showsVerticalScrollIndicator={false}
-                    // 🚨 OPTIMIZARE: Îi spunem listei să nu recalculeze layout-ul degeaba
                     removeClippedSubviews={true}
                     maxToRenderPerBatch={10}
                 />

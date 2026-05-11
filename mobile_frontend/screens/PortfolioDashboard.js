@@ -18,6 +18,8 @@ export default function PortfolioDashboard() {
     
     const walletData = useWalletBalances(user);
     const { allAssets: rawAssets, isLoading, refreshBalances } = walletData;
+    
+    // Filtrăm USD-ul pentru afișare crypto
     const allAssets = (rawAssets ?? []).filter(a => a.symbol?.toUpperCase() !== 'USD');
     const totalUsdValue = allAssets.reduce((sum, a) => sum + (a.usd_value || 0), 0);
     const cryptoOnlyData = { ...walletData, allAssets, totalUsdValue };
@@ -31,7 +33,7 @@ export default function PortfolioDashboard() {
     const fadeAnim = useRef(new Animated.Value(0)).current;
     const [isLoaderMounted, setIsLoaderMounted] = useState(true); 
 
-    // 1. Load Main Cache
+    // 1. Load Main Cache (La pornire)
     useEffect(() => {
         const loadCache = async () => {
             try {
@@ -43,15 +45,19 @@ export default function PortfolioDashboard() {
         loadCache();
     }, []);
 
-    // 2. Save Main Cache
+    // 2. MODIFICAT: Salvare Cache Inteligentă
     useEffect(() => {
-        if (allAssets.length > 0) {
+        // Salvăm DOAR când serverul a terminat de trimis datele (isLoading === false)
+        // Chiar dacă allAssets e gol (0), vrem să salvăm asta ca să ștergem vechiul cache cu BTC
+        if (!isLoading && isCacheLoaded) {
             AsyncStorage.setItem('@portfolio_dashboard_cache', JSON.stringify(cryptoOnlyData))
                 .catch(e => console.log("Cache save error:", e));
         }
-    }, [allAssets.length]); 
+    }, [isLoading, allAssets.length, isCacheLoaded]); 
 
-    const displayData = allAssets.length > 0 ? cryptoOnlyData : cachedPortfolio;
+    // Dacă avem date proaspete de la server (!isLoading), le folosim pe alea. 
+    // Dacă încă se încarcă, arătăm cache-ul.
+    const displayData = !isLoading ? cryptoOnlyData : (cachedPortfolio || cryptoOnlyData);
     const displayAssets = displayData?.allAssets || [];
 
     // 3. Minimum 3s Timer
@@ -65,22 +71,21 @@ export default function PortfolioDashboard() {
     // 4. Refresh trigger
     useEffect(() => {
         if (isFocused) {
-            const forceRefresh = allAssets.length === 0;
-            refreshBalances(forceRefresh);
+            refreshBalances(true); // Forțăm un refresh la fiecare intrare pe ecran
         }
-    }, [isFocused, allAssets.length, refreshBalances]);
+    }, [isFocused]);
 
     // 5. Logic for showing loader
-    const showLoader = !isCacheLoaded || !minTimePassed || (isLoading && !displayData);
+    const showLoader = !isCacheLoaded || !minTimePassed || (isLoading && !cachedPortfolio);
 
-    // 6. FIX: useEffect corect pentru animația de rotație
+    // 6. Animația de rotație
     useEffect(() => {
         if (showLoader) {
             spinAnim.setValue(0);
             Animated.loop(
                 Animated.timing(spinAnim, {
                     toValue: 1,
-                    duration: 1200, // Viteza de rotație a stelei
+                    duration: 1200,
                     easing: Easing.linear, 
                     useNativeDriver: true,
                 })
@@ -88,7 +93,6 @@ export default function PortfolioDashboard() {
         } else {
             spinAnim.stopAnimation();
         }
-        // NU returnăm JSX aici, ci o funcție de cleanup dacă e nevoie
         return () => spinAnim.stopAnimation();
     }, [showLoader]);
 
@@ -125,21 +129,18 @@ export default function PortfolioDashboard() {
                 showsVerticalScrollIndicator={false}
             >
                 <Animated.View style={{ opacity: fadeAnim }}>
-                    {displayData && <ValueCard data={displayData} />}
-                    {displayData && <StatsBar data={displayData} />}
+                    <ValueCard data={displayData} />
+                    <StatsBar data={displayData} />
+                    <AssetsList data={displayAssets} />
+                    <RecentTransactions />
                 </Animated.View>
-                
-                <AssetsList data={displayAssets} />
-                <RecentTransactions />
             </ScrollView>
-
+            
             <BottomNav />
 
-            {/* THE CURTAIN (OVERLAY CU STEAUA PIXELATĂ) */}
             {isLoaderMounted && (
                 <Animated.View style={[styles.overlayLoader, { opacity: loaderOpacity }]}>
                     <Animated.View style={{ transform: [{ rotate: spin }], marginBottom: 20 }}>
-                        {/* Containerul pentru Stea */}
                         <View style={{ width: 60, height: 60, justifyContent: 'center', alignItems: 'center' }}>
                             {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
                                 <View
@@ -148,10 +149,10 @@ export default function PortfolioDashboard() {
                                         styles.starSegment,
                                         {
                                             transform: [
-                                                { rotate: `${i * 45}deg` }, // Fiecare rază la 45 grade
-                                                { translateY: -18 }         // Distanța de la centru
+                                                { rotate: `${i * 45}deg` }, 
+                                                { translateY: -18 }         
                                             ],
-                                            opacity: 1 - (i * 0.1)          // Efect de "glow" rotativ
+                                            opacity: 1 - (i * 0.1)         
                                         }
                                     ]}
                                 />
@@ -171,7 +172,7 @@ const styles = StyleSheet.create({
     scrollContent: { flexGrow: 1, paddingBottom: 20 },
     overlayLoader: {
         ...StyleSheet.absoluteFillObject,
-        backgroundColor: '#0F1B2D', // Fundal solid pentru curtain
+        backgroundColor: '#0F1B2D',
         justifyContent: 'center',
         alignItems: 'center',
         zIndex: 9999,
@@ -179,10 +180,10 @@ const styles = StyleSheet.create({
     },
     starSegment: {
         position: 'absolute',
-        width: 4,               // Grosimea razei
-        height: 14,             // Lungimea razei
-        borderRadius: 2,        // Capete rotunjite (pixelat fin)
-        backgroundColor: '#C8E62E', // Lime
+        width: 4,
+        height: 14,
+        borderRadius: 2,
+        backgroundColor: '#C8E62E',
     },
     loadingText: { 
         marginTop: 20, 
