@@ -6,7 +6,7 @@ import ecies, subprocess, json, uuid, os, traceback, requests, atexit, time
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-# Pornim daemon-ul de hash-uri (trebuie să ai hash_daemon.js în acest folder!)
+# hash daemon
 hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 atexit.register(lambda: hash_proc.terminate())
 
@@ -54,19 +54,19 @@ async def generate_proof(data: TradeData):
     print(f"\n[FASTAPI] Start ZKP: {req_id}", flush=True)
 
     try:
-        # 1. Decriptare Secrete
+        # secrets decryption
         priv_key = os.environ.get("ENCLAVE_PRIVATE_KEY").replace('0x', '')
         decrypted = ecies.decrypt(priv_key, bytes.fromhex(data.encrypted_payload))
         secrets = json.loads(decrypted.decode('utf-8'))
 
-        # 2. Luăm frunzele publice de la Gateway
+        # public leaves gathering from gateway
         ZK_URL = os.environ.get("ZK_SERVICE_URL", "http://smart-contract-services:8001/api")
         leaves = requests.get(f"{ZK_URL}/merkle-leaves/").json()["leaves"]
 
-        # 3. Calculăm dovezi (Expeditor pe arborele vechi, Destinatar pe cel nou)
+        # calculate proof
         s_proof, s_indices = get_merkle_proof(leaves, data.s_idx)
 
-        # Calculăm noul commitment al expeditorului ca să aflăm arborele intermediar
+        # new commitment
         new_s_bal = int(secrets["senderBalance"]) - int(secrets["amount"])
         new_s_comm = safe_hash_command(f"commit {secrets['tokenId']} {new_s_bal} {secrets['senderSalt']} {int(secrets['senderNonce'])+1}")
 
@@ -76,7 +76,7 @@ async def generate_proof(data: TradeData):
 
         old_root = build_tree_and_root(leaves)
 
-        # 4. JSON pentru Circom
+        # JSON for Circom
         zk_input = {
             "oldRoot": str(old_root), "tokenId": str(secrets["tokenId"]),
             "senderPathElements": s_proof, "senderPathIndices": [str(x) for x in s_indices],
@@ -86,7 +86,7 @@ async def generate_proof(data: TradeData):
 
         with open(f"input_{req_id}.json", "w") as f: json.dump(zk_input, f)
 
-        # 5. Generare Proof (SnarkJS)
+        # snarkjs proof generation
         subprocess.run(["node", "generate_witness.js", "trade.wasm", f"input_{req_id}.json", f"w_{req_id}.wtns"], check=True)
         subprocess.run(["snarkjs", "groth16", "prove", "trade_final.zkey", f"w_{req_id}.wtns", f"p_{req_id}.json", f"pub_{req_id}.json"], check=True)
 
