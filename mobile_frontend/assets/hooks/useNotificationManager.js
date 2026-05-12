@@ -39,6 +39,8 @@ export function useNotificationManager(user) {
         socket.onmessage = async (event) => {
             try {
                 const data = JSON.parse(event.data);
+                
+                // Crypto Transfers
                 if (data.encrypted_payload && data.pending_id) {
                     const decrypted = await WalletService.decryptL1Data(data.encrypted_payload);
                     const payload = JSON.parse(decrypted);
@@ -55,11 +57,39 @@ export function useNotificationManager(user) {
                         date: new Date().toLocaleString(),
                         read: false
                     });
+                } 
+                // Contact Requests
+                else if (data.type === 'CONTACT_REQUEST') {
+                    updateNotifications({
+                        id: Date.now().toString(),
+                        type: 'CONTACT_REQUEST',
+                        requester_id: data.requester_id,
+                        requester_wallet: data.requester_wallet,
+                        date: new Date().toLocaleString(),
+                        read: false
+                    });
                 }
             } catch (err) { console.error("WS Error:", err); }
         };
         return () => socket.close();
     }, [user?.id, loadNotifications]);
+
+    useEffect(() => {
+        const contactSub = DeviceEventEmitter.addListener('CONTACT_ACCEPTED', (notifId) => {
+            setNotifications(prev => {
+
+                const updated = prev.filter(n => n.id !== notifId); 
+                if (user?.id) {
+                    AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated)).catch(console.error);
+                }
+                return updated;
+            });
+        });
+
+        return () => {
+            contactSub.remove();
+        };
+    }, [user?.id]);
 
     const executeClaim = async (selectedTransfer) => { 
         if (!selectedTransfer || isProcessing) return null;
@@ -217,5 +247,28 @@ export function useNotificationManager(user) {
         }
     };
     
-    return { notifications, hasUnread, isProcessing, clearNotifications: () => setNotifications([]), markAsRead: () => setHasUnread(false), executeClaim };
+    return { 
+        notifications, 
+        hasUnread, 
+        isProcessing, 
+        executeClaim,
+        clearNotifications: async () => {
+            setNotifications([]);
+            setHasUnread(false); 
+            if (user?.id) {
+                await AsyncStorage.removeItem(`notifications_${user.id}`);
+            }
+        }, 
+        markAsRead: () => {
+            setHasUnread(false); 
+            setNotifications(prev => {
+                const updated = prev.map(n => ({ ...n, read: true }));
+                if (user?.id) {
+                    AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated)).catch(console.error);
+                }
+                
+                return updated;
+            });
+        }
+    }
 }

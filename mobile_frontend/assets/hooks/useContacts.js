@@ -11,7 +11,6 @@ export function useContacts() {
 
     const fetchContacts = useCallback(async () => {
         try {
-            // 1. Instant Load: Pull from client cache first so the UI populates immediately
             const cachedData = await AsyncStorage.getItem(CACHE_KEY);
             if (cachedData) {
                 setContacts(JSON.parse(cachedData));
@@ -21,7 +20,6 @@ export function useContacts() {
             const token = await SecureStore.getItemAsync('jwt_token');
             if (!token) return;
 
-            // 2. Background Sync: Fetch fresh data from the database
             const res = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/contacts/`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             });
@@ -31,13 +29,12 @@ export function useContacts() {
                 const palette = ['#6366f1', '#f97316', '#ec4899', '#14b8a6', '#8b5cf6', '#0ea5e9', '#f59e0b', '#10b981'];
                 const formatted = data.map((c, index) => ({
                     id: c.id.toString(),
-                    name: c.nickname || c.username,
+                    name: c.username,
                     address: c.wallet_address,
                     avatar: c.avatar_id,
                     color: palette[index % palette.length], 
                 }));
-                
-                // 3. Sync: Update React state and overwrite the client cache
+
                 setContacts(formatted);
                 await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(formatted));
             }
@@ -51,7 +48,6 @@ export function useContacts() {
     useEffect(() => {
         fetchContacts();
 
-        // 4. Background Refresh Listener: Auto-update when a contact is accepted!
         const subscription = DeviceEventEmitter.addListener('REFRESH_CONTACTS', fetchContacts);
         return () => subscription.remove();
     }, [fetchContacts]);
@@ -86,12 +82,10 @@ export function useContacts() {
     };
 
     const deleteContact = async (id) => {
-        // Optimistic UI update: Remove from screen and cache instantly for a snappy feel
         const updated = contacts.filter(c => c.id !== id);
         setContacts(updated);
         await AsyncStorage.setItem(CACHE_KEY, JSON.stringify(updated));
 
-        // Actual backend delete request
         try {
             const token = await SecureStore.getItemAsync('jwt_token');
             const res = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/contacts/${id}/`, {

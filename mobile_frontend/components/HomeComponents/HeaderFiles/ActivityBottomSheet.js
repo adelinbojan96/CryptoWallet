@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Trash2, X, CheckCircle2 } from 'lucide-react-native';
 import { formatCompactNumber } from '../../../assets/util/Formatter';
+import { Platform } from 'react-native';
 
 const SCREEN_HEIGHT = Dimensions.get('window').height;
 const SHEET_HEIGHT = SCREEN_HEIGHT * 0.75;
@@ -260,7 +261,7 @@ const styles = StyleSheet.create({
     },
     cardDate: {
         color: '#8A95A7',
-        fontSize: 12,
+        fontSize: Platform.OS === 'android' ? 8 : 12,
     },
     cardBody: {
         color: 'white',

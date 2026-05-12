@@ -31,11 +31,9 @@ export function AccountHeader({
     const [selectedAvatar, setSelectedAvatar] = useState(null);
     const [isListModalVisible, setIsListModalVisible] = useState(false);
     
-    // Transfer Modal State
     const [isConfirmModalVisible, setIsConfirmModalVisible] = useState(false);
     const [selectedTransfer, setSelectedTransfer] = useState(null);
 
-    // Contact Request Modal State
     const [isContactModalVisible, setIsContactModalVisible] = useState(false);
     const [selectedContactRequest, setSelectedContactRequest] = useState(null);
 

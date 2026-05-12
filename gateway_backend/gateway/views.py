@@ -539,7 +539,6 @@ class ContactListView(APIView):
 
             data.append({
                 "id": c.id,
-                "nickname": c.nickname or c.contact_user.username,
                 "username": c.contact_user.username,
                 "wallet_address": wallet_address,
                 "public_key": public_key,
@@ -550,7 +549,6 @@ class ContactListView(APIView):
 
     def post(self, request):
         target_address = request.data.get('wallet_address') or request.data.get('address')
-        nickname = request.data.get('nickname', '')
 
         if not target_address:
             return Response({"error": "wallet_address is required"}, status=400)
@@ -560,7 +558,6 @@ class ContactListView(APIView):
             contact, created = Contact.objects.get_or_create(
                 owner=request.user,
                 contact_user=target_profile.user,
-                defaults={'nickname': nickname}
             )
             return Response({"status": "success", "message": "Contact added"}, status=201)
         except UserProfile.DoesNotExist:
@@ -656,6 +653,22 @@ class AcceptContactView(APIView):
 
         except Exception as e:
             return Response({"error": "Failed to create contacts", "details": str(e)}, status=500)
+
+
+class DeleteContactView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request, contact_id):
+        try:
+            contact = Contact.objects.get(id=contact_id, owner=request.user)
+            contact.delete()
+
+            return Response({"status": "success", "message": "Contact removed successfully."}, status=200)
+
+        except Contact.DoesNotExist:
+            return Response({"error": "Contact not found or you don't have permission to delete it."}, status=404)
+        except Exception as e:
+            return Response({"error": "Failed to delete contact", "details": str(e)}, status=500)
 
 class MerkleLeavesProxyView(APIView):
     permission_classes = [IsAuthenticated]

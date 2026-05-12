@@ -22,7 +22,6 @@ class UserProfile(models.Model):
 class Contact(models.Model):
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='contacts_owned')
     contact_user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='contact_of')
-    nickname = models.CharField(max_length=100, blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
