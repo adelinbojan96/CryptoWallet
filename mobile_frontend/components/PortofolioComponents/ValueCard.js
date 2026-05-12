@@ -204,7 +204,7 @@ export function ValueCard({ data = { totalUsdValue: 0, allAssets: [] } }) {
                     {formatAbsUSD(profitAbs)}
                 </Text>
                 <Text style={[styles.trendLabel, { color: accentColor }]}>
-                    {isProfit ? '  Bullish Trend' : '  Bearish Trend'}
+                    {isProfit ? 'Bullish Market' : 'Bearish Market'}
                 </Text>
             </View>
 

@@ -27,6 +27,7 @@ function shortAddress(addr = '') {
 export default function ContactScreen({ route }) {
     const navigation = useNavigation();
     
+    const { username, wallet_address } = route.params || {};
     const { contacts, addContact, deleteContact } = useContacts();
     const { handleScroll } = useScrollHandler(); 
     const { avatars } = useAvatars(); 
@@ -38,7 +39,7 @@ export default function ContactScreen({ route }) {
     const [isAddOpen, setIsAddOpen] = useState(false);
     const [copiedId, setCopiedId] = useState(null);
     const [scannedAddressFromQR, setScannedAddressFromQR] = useState('');
-
+    
     const searchAnim = useRef(new Animated.Value(0)).current;
 
     useEffect(() => {
@@ -98,7 +99,11 @@ export default function ContactScreen({ route }) {
         if (!contact?.address) return;
         setIsDetailOpen(false);
         setTimeout(() => {
-            navigation.navigate('TransferScreen', { scannedAddress: contact.address });
+            navigation.navigate('TransferScreen', { 
+                scannedAddress: contact.address,
+                username: username,             
+                wallet_address: wallet_address
+            });
         }, 300);
     };
 
@@ -247,7 +252,11 @@ export default function ContactScreen({ route }) {
                 initialAddress={scannedAddressFromQR}
                 onScanQR={() => {
                     setIsAddOpen(false);
-                    setTimeout(() => navigation.navigate('QRScanner', { returnScreen: 'ContactScreen' }), 300);
+                    setTimeout(() => navigation.navigate('QRScanner', { 
+                        returnScreen: 'ContactScreen',
+                        username: username,            
+                        wallet_address: wallet_address 
+                    }), 300);
                 }}
             />
 

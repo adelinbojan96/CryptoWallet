@@ -21,7 +21,7 @@ def get_merkle_proof(leaves, index):
     proof, indices = [], []
     idx = index
     current_level = leaves.copy()
-    for _ in range(8): # Arbore de adâncime 8
+    for _ in range(8):
         indices.append(idx % 2)
         proof.append(current_level[idx + 1] if idx % 2 == 0 else current_level[idx - 1])
         next_level = []

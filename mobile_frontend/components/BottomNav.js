@@ -15,7 +15,6 @@ export function BottomNav() {
     const isHidden = useRef(false);
     const idleTimer = useRef(null);
 
-    // Valorile de ascundere actualizate pentru noua înălțime
     const HIDE_VALUE = Platform.select({ ios: 200, android: 160 });
     const SCROLL_HIDE_VALUE = Platform.select({ ios: 130, android: 110 });
 
@@ -134,7 +133,7 @@ export function BottomNav() {
                     >
                         <ArrowLeftRight
                             color={currentRouteName === "TransferScreen" ? "#C8E62E" : "#0F1B2D"}
-                            size={Platform.select({ ios: 28, android: 24 })} // Mărit puțin pe Android
+                            size={Platform.select({ ios: 28, android: 24 })} 
                         />
                     </TouchableOpacity>
                 </View>
@@ -174,7 +173,7 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
             activeOpacity={0.7}
         >
             <Icon
-                size={Platform.select({ ios: 24, android: 20 })} // Mărit de la 18 la 20
+                size={Platform.select({ ios: 24, android: 20 })} 
                 color={active ? '#D4F53C' : '#B0BACA'}
                 fill={active ? '#D4F53C' : 'none'}
             />
@@ -191,10 +190,10 @@ function NavItem({ icon: Icon, label, target, active, navigation, params }) {
 const styles = StyleSheet.create({
     wrapper: {
         position: 'absolute',
-        bottom: Platform.OS === 'ios' ? 40 : 20, // Puțin mai sus pe Android (de la 15 la 20)
+        bottom: Platform.OS === 'ios' ? 40 : 20, 
         left: 0,
         right: 0,
-        height: Platform.select({ ios: 120, android: 95 }), // Mărit de la 85 la 95
+        height: Platform.select({ ios: 120, android: 95 }), 
         justifyContent: 'flex-end',
         zIndex: 100,
     },
@@ -203,7 +202,7 @@ const styles = StyleSheet.create({
         bottom: 0,
         left: Platform.select({ ios: 20, android: 18 }),
         right: Platform.select({ ios: 20, android: 18 }),
-        height: Platform.select({ ios: 80, android: 65 }), // Mărit de la 55 la 65
+        height: Platform.select({ ios: 80, android: 65 }), 
         backgroundColor: 'rgba(22, 35, 53, 0.85)',
         borderRadius: Platform.select({ ios: 40, android: 32 }),
         borderWidth: 0.5,
@@ -228,7 +227,7 @@ const styles = StyleSheet.create({
         zIndex: 90,
     },
     floatingButton: {
-        width: Platform.select({ ios: 72, android: 60 }), // Mărit de la 52 la 60
+        width: Platform.select({ ios: 72, android: 60 }), 
         height: Platform.select({ ios: 72, android: 60 }),
         backgroundColor: '#C8E62E',
         borderRadius: Platform.select({ ios: 40, android: 30 }),
@@ -250,7 +249,7 @@ const styles = StyleSheet.create({
         zIndex: 101,
     },
     navLabel: {
-        fontSize: Platform.select({ ios: 10, android: 9 }), // Mărit de la 8 la 9
+        fontSize: Platform.select({ ios: 10, android: 9 }), 
         fontWeight: '700',
     },
     navLabelActive: {
