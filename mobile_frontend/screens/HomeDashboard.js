@@ -18,7 +18,6 @@ import { useNotificationManager } from '../assets/hooks/useNotificationManager';
 import { useQuickSearch } from '../assets/hooks/useQuickSearch';
 import { formatCompactNumber } from '../assets/util/Formatter';
 
-// Helperi pentru Responsivitate pe Android
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const widthBaseScale = SCREEN_WIDTH / 375;
 const heightBaseScale = SCREEN_HEIGHT / 812;
@@ -48,6 +47,44 @@ export default function HomeDashboard({ route }) {
     const searchResults = useQuickSearch(searchQuery);
     const isDropdownOpen = searchQuery.length >= 3;
     const searchOverlayAnim = useRef(new Animated.Value(0)).current;
+
+
+    const [isDecrypting, setIsDecrypting] = useState(false);
+    const [decryptionProgress, setDecryptionProgress] = useState(0);
+
+    const renderTextProgressBar = (progress) => {
+        const totalBlocks = 20; 
+        const filledBlocks = Math.round((progress / 100) * totalBlocks);
+        const emptyBlocks = Math.max(0, totalBlocks - filledBlocks);
+        
+        return (
+            <Text style={{ fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 18, marginTop: 15 }}>
+                <Text style={{ color: '#C8E62E' }}>{'█'.repeat(filledBlocks)}</Text>
+                <Text style={{ color: '#3D5275' }}>{'█'.repeat(emptyBlocks)}</Text>
+            </Text>
+        );
+    };
+
+    useEffect(() => {
+        const subStart = DeviceEventEmitter.addListener('DECRYPT_START', () => {
+            setDecryptionProgress(0);
+            setIsDecrypting(true);
+        });
+
+        const subProgress = DeviceEventEmitter.addListener('DECRYPT_PROGRESS', (prog) => {
+            setDecryptionProgress(prog);
+        });
+        
+        const subEnd = DeviceEventEmitter.addListener('DECRYPT_END', () => {
+            setTimeout(() => setIsDecrypting(false), 500); 
+        });
+
+        return () => {
+            subStart.remove();
+            subProgress.remove();
+            subEnd.remove();
+        };
+    }, []);
 
     useEffect(() => {
         if (user?.username) {
@@ -203,6 +240,23 @@ export default function HomeDashboard({ route }) {
                     <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
                     <Text style={styles.loadingText}>Generating Proof</Text>
                     <Text style={styles.subText}>Claiming your funds securely...</Text>
+                </View>
+            </Modal>
+
+            <Modal visible={isDecrypting} transparent animationType="fade">
+                <View style={styles.loadingContainer}>
+                    <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
+                    <Text style={styles.loadingText}>Decrypting States</Text>
+                    <Text style={styles.subText}>This might take some minutes...</Text>
+                    {renderTextProgressBar(decryptionProgress)}
+                    <Text style={[styles.subText, { 
+                        color: decryptionProgress === 100 ? '#C8E62E' : '#ece5e5', 
+                        marginTop: 10,
+                        fontSize: Platform.select({ ios: 14, android: normalize(10) }),
+                        fontWeight: 'bold'
+                    }]}>
+                        {decryptionProgress}% COMPLETED
+                    </Text>
                 </View>
             </Modal>
         </View>

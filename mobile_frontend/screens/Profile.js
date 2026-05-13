@@ -211,9 +211,21 @@ export default function ProfileScreen() {
 
     const handleLogout = async () => {
         try {
-            await AsyncStorage.clear();
+            const keysToRemove = [
+                '@smart_hash_map',
+                '@wallet_ui_cache',
+                '@assets_list_cache',
+                '@last_sync_time'
+            ];
+            await AsyncStorage.multiRemove(keysToRemove);
+            await SecureStore.deleteItemAsync('jwt_token');
+
             navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-        } catch (e) {}
+
+        } catch (e) {
+            console.log("Error at logout:", e);ddddd
+            navigation.navigate('Login');
+        }
     };
 
     const updateAvatarOnServer = async (avatarId) => {

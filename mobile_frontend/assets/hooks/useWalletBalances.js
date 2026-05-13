@@ -32,7 +32,7 @@ export const useWalletBalances = (user) => {
         if (showLoading && allAssets.length === 0) setIsLoading(true);
         
         try {
-            console.log("\n--- [Balances] 🚀 START SYNC PROCESS ---");
+            console.log("\n--- [Balances] ----> START SYNC PROCESS <----");
             const startTime = Date.now();
 
             const lastFetchStr = await AsyncStorage.getItem('@last_sync_time');
@@ -85,63 +85,79 @@ export const useWalletBalances = (user) => {
 
                 let assetsFound = [];
                 let runningTotal = 0;
+                let processedCount = 0;
 
-                // ==========================================
-                // MODUL LINIAR (1 câte 1)
-                // ==========================================
                 const allKeys = Object.keys(currentSmartCache);
                 let results = [];
+                
+                const BATCH_SIZE = 15; 
 
-                console.log(`[Balances] Processing ${allKeys.length} tasks ONE BY ONE (Sequential Mode)...`);
+                if (allKeys.length > 0) {
+                    DeviceEventEmitter.emit('DECRYPT_START');
+                }
 
-                for (const accId of allKeys) {
-                    const slot = currentSmartCache[accId];
-                    
-                    if (slot.decrypted_data === "NOT_MINE") continue;
+                console.log(`[Balances] Processing ${allKeys.length} tasks in batches of ${BATCH_SIZE}...`);
 
-                    try {
-                        let decryptedObj = slot.decrypted_data;
-                        let balanceEth = slot.parsed_balance;
+                for (let i = 0; i < allKeys.length; i += BATCH_SIZE) {
+                    const batchKeys = allKeys.slice(i, i + BATCH_SIZE);
+
+                    const batchPromises = batchKeys.map(async (accId) => {
+                        const slot = currentSmartCache[accId];
                         
-                        if (!decryptedObj) {
-                            console.log(`[Balances] Decrypting new slot #${accId}...`);
-                            const rawDecrypted = await WalletService.decryptL1Data(slot.encrypted_state);
-                            decryptedObj = JSON.parse(rawDecrypted);
-                            currentSmartCache[accId].decrypted_data = decryptedObj;
-                        }
+                        if (slot.decrypted_data === "NOT_MINE") return null;
 
-                        if (decryptedObj && (balanceEth === undefined || balanceEth === null)) {
-                            balanceEth = parseFloat(ethers.utils.formatUnits(decryptedObj.balance, 18));
-                            currentSmartCache[accId].parsed_balance = balanceEth;
-                        }
-
-                        if (decryptedObj && balanceEth > 0) {
-                            const numericAccId = parseInt(accId, 10);
-                            const tokenId = numericAccId < 32 ? numericAccId : (numericAccId % 32);
+                        try {
+                            let decryptedObj = slot.decrypted_data;
+                            let balanceEth = slot.parsed_balance;
                             
-                            const tokenMeta = priceMap[tokenId];
-                            const price = tokenMeta ? tokenMeta.current_price : (tokenId === 0 ? 1 : 0);
-                            const valueInUsd = balanceEth * price;
+                            if (!decryptedObj) {
+                                const rawDecrypted = await WalletService.decryptL1Data(slot.encrypted_state);
+                                decryptedObj = JSON.parse(rawDecrypted);
+                                currentSmartCache[accId].decrypted_data = decryptedObj;
+                            }
 
-                            console.log(`[Balances] FOUND: ${tokenMeta?.ticker || '???'} | Balance: ${balanceEth} | USD: $${valueInUsd.toFixed(2)}`);
+                            if (decryptedObj && (balanceEth === undefined || balanceEth === null)) {
+                                balanceEth = parseFloat(ethers.utils.formatUnits(decryptedObj.balance, 18));
+                                currentSmartCache[accId].parsed_balance = balanceEth;
+                            }
 
-                            results.push({
-                                ...decryptedObj,
-                                account_id: numericAccId,
-                                token_id: tokenId,
-                                symbol: tokenMeta ? tokenMeta.ticker : (tokenId === 0 ? "USD" : "???"),
-                                balance: balanceEth,
-                                raw_balance: decryptedObj.balance,
-                                usd_value: valueInUsd,
-                                color: tokenMeta ? tokenMeta.color : "#C8E62E"
-                            });
+                            if (decryptedObj && balanceEth > 0) {
+                                const numericAccId = parseInt(accId, 10);
+                                const tokenId = numericAccId < 32 ? numericAccId : (numericAccId % 32);
+                                
+                                const tokenMeta = priceMap[tokenId];
+                                const price = tokenMeta ? tokenMeta.current_price : (tokenId === 0 ? 1 : 0);
+
+                                return {
+                                    ...decryptedObj,
+                                    account_id: numericAccId,
+                                    token_id: tokenId,
+                                    symbol: tokenMeta ? tokenMeta.ticker : (tokenId === 0 ? "USD" : "???"),
+                                    balance: balanceEth,
+                                    raw_balance: decryptedObj.balance,
+                                    usd_value: balanceEth * price,
+                                    color: tokenMeta ? tokenMeta.color : "#C8E62E"
+                                };
+                            }
+                        } catch (e) {
+                            currentSmartCache[accId].decrypted_data = "NOT_MINE";
                         }
-                    } catch (e) {
-                        currentSmartCache[accId].decrypted_data = "NOT_MINE";
-                    }
+                        
+                        return null;
+                    });
+
+                    const batchResults = await Promise.all(batchPromises);
                     
-                    // Lăsăm telefonul să respire 1 milisecundă DUPĂ FIECARE slot ca să nu înghețe interfața
-                    await new Promise(resolve => setTimeout(resolve, 1)); 
+                    results.push(...batchResults);
+
+                    processedCount += batchKeys.length;
+                    const currentProgress = Math.round((processedCount / allKeys.length) * 100);
+                    DeviceEventEmitter.emit('DECRYPT_PROGRESS', currentProgress);
+                    await new Promise(resolve => setTimeout(resolve, 5)); 
+                }
+
+                if (allKeys.length > 0) {
+                    DeviceEventEmitter.emit('DECRYPT_END');
                 }
 
                 assetsFound = results.filter(a => a !== null);

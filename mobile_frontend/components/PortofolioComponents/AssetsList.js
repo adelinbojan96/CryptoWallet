@@ -24,7 +24,6 @@ export function AssetsList({ data }) {
         loadCache();
     }, []);
 
-    // Salvăm prețurile (și link-urile de imagini) local pentru data viitoare
     const hasLivePrices = Object.keys(livePricesMap).length > 0;
     useEffect(() => {
         if (hasLivePrices) {
@@ -32,16 +31,16 @@ export function AssetsList({ data }) {
         }
     }, [livePricesMap, hasLivePrices]);
 
-    // Folosim prețurile reale dacă le avem, altfel luăm backup-ul cu link-uri
     const activePricesMap = hasLivePrices ? livePricesMap : cachedLivePrices;
 
     const assets = useMemo(() => {
         const rawAssets = Array.isArray(data) ? data.filter(asset => asset.token_id !== 0) : [];
-        if (rawAssets.length === 0 && cachedAssets[0] !== null) return cachedAssets;
         
-        if (rawAssets.length > 0) {
-            AsyncStorage.setItem('@assets_list_cache', JSON.stringify(rawAssets)).catch(() => {});
+        if (data === null || data === undefined) {
+            return cachedAssets;
         }
+        AsyncStorage.setItem('@assets_list_cache', JSON.stringify(rawAssets)).catch((e) => console.log(e));
+
         return rawAssets;
     }, [data, cachedAssets]);
 
@@ -86,7 +85,6 @@ export function AssetsList({ data }) {
                         </View>
                     );
 
-                    // Aici activePricesMap are deja link-ul imaginii de sesiunea trecută!
                     const liveCoin = Object.values(activePricesMap).find(c => c.symbol?.toLowerCase() === asset.symbol?.toLowerCase());
                     const imageUrl = liveCoin?.image || asset.image;
                     const displayName = liveCoin?.name || asset.symbol || 'Unknown';

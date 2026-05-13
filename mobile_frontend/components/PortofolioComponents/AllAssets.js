@@ -12,7 +12,6 @@ export default function AllAssetsScreen({ route }) {
     const livePricesMap = useLivePrices('ALL');
     const [cachedLivePrices, setCachedLivePrices] = useState({});
 
-    // Încărcăm link-urile din memorie ca să avem fallback vizual
     useEffect(() => {
         AsyncStorage.getItem('@live_prices_cache').then(saved => {
             if (saved) setCachedLivePrices(JSON.parse(saved));

@@ -194,7 +194,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
             if (isUsdToCoin) {
                 // ================= BUY (USD -> CRYPTO) =================
-                setTradeStatusText('Step 1/2: Sending USD to Liquidity Pool...');
+                setTradeStatusText('Sending USD to Liquidity Pool');
                 
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
@@ -214,7 +214,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 setTradeStatusText('Verifying blockchain sync (max 10s)...');
                 await waitForPoolSync(0, usdPoolData.encrypted_state);
 
-                setTradeStatusText(`Step 2/2: Receiving ${coin.symbol.toUpperCase()}...`);
+                setTradeStatusText(`Receiving ${coin.symbol.toUpperCase()}`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
@@ -244,7 +244,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     nonce: myCryptoProfile.accountId === 0 ? 0 : myCryptoProfile.nonce 
                 };
 
-                await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoWei); // Primesc `cryptoWei`
+                await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoWei); 
 
             } else {
                 // ================= SELL (CRYPTO -> USD) =================
@@ -252,7 +252,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }
 
-                setTradeStatusText(`Step 1/2: Sending ${coin.symbol.toUpperCase()} to Pool...`);
+                setTradeStatusText(`Sending ${coin.symbol.toUpperCase()} to Pool...`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
@@ -272,7 +272,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 setTradeStatusText('Verifying blockchain sync (max 10s)...');
                 await waitForPoolSync(coin.token_id, cryptoPoolData.encrypted_state);
 
-                setTradeStatusText('Step 2/2: Receiving USD from Pool...');
+                setTradeStatusText('Receiving USD from Pool');
                 
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
