@@ -23,6 +23,7 @@ import { AuthContext } from '../components/AccountDetails';
 import * as SecureStore from "expo-secure-store";
 import { WalletService } from '../components/WalletService';
 import { useAvatars } from '../assets/hooks/useAvatars'; 
+import { ethers } from 'ethers'; 
 
 const monoFont = Platform.OS === 'ios' ? 'Courier' : 'monospace';
 
@@ -32,6 +33,9 @@ export default function ProfileScreen() {
     const { avatars, loading: avatarsLoading } = useAvatars();
 
     const [loading, setLoading] = useState(true);
+    const [isLoggingOut, setIsLoggingOut] = useState(false); 
+    const [liquidationStatus, setLiquidationStatus] = useState("SECURING VAULT..."); 
+    
     const [isModalVisible, setModalVisible] = useState(false);
     const [selectedAvatar, setSelectedAvatar] = useState(null);
     const [savedAvatarId, setSavedAvatarId] = useState(null);
@@ -223,7 +227,7 @@ export default function ProfileScreen() {
             navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
 
         } catch (e) {
-            console.log("Error at logout:", e);ddddd
+            console.log("Error at logout:", e);
             navigation.navigate('Login');
         }
     };
@@ -266,18 +270,180 @@ export default function ProfileScreen() {
         updateAvatarOnServer('');
     };
 
+    // ==========================================
+    // DELETE ACCOUNT PROTOCOL (FIXED KEYS)
+    // ==========================================
     const handleDeleteAccount = () => {
         Alert.alert(
-            "Delete Account",
-            "Are you sure you want to permanently delete your account?",
+            "Delete Account & Burn Assets",
+            "Are you sure? Due to Zero-Knowledge cryptography, any remaining funds will be permanently donated to the Liquidity Pool and your account leaves will be decommissioned.",
             [
                 { text: "Cancel", style: "cancel" },
                 {
-                    text: "Delete",
+                    text: "Liquidate & Delete",
                     style: "destructive",
                     onPress: async () => {
-                        await AsyncStorage.clear();
-                        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+                        setIsLoggingOut(true); 
+                        console.log("\n[DELETE-PROTOCOL] >>> STARTING LIQUIDATION <<<");
+
+                        try {
+                            const token = await SecureStore.getItemAsync('jwt_token');
+                            const privKeyHex = await SecureStore.getItemAsync('user_private_key');
+                            const wallet = new ethers.Wallet(privKeyHex);
+
+                            const cleanEnclaveKey = process.env.EXPO_PUBLIC_ENCLAVE_PUB_KEY?.replace(/^0x/, '');
+                            const cleanPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY?.replace(/^0x/, '');
+                            
+                            setLiquidationStatus("SCANNING VAULT BALANCES...");
+                            const rawCache = await AsyncStorage.getItem('@wallet_ui_cache');
+                            
+                            if (!rawCache) throw new Error("No assets found in cache to liquidate.");
+                            
+                            const { cachedAll } = JSON.parse(rawCache);
+                            const assetsToLiquidate = cachedAll.filter(a => a.balance > 0);
+                            
+                            console.log(`[DELETE-PROTOCOL] Found ${assetsToLiquidate.length} assets with balance.`);
+
+                            for (let i = 0; i < assetsToLiquidate.length; i++) {
+                                const asset = assetsToLiquidate[i];
+                                console.log(`\n[STEP 1] Liquidating ${asset.symbol}...`);
+                                setLiquidationStatus(`DONATING ${asset.symbol} TO POOL...`);
+                                
+                                // --- FETCH POOL ---
+                                console.log(`[STEP 1.1] Fetching pool status for token ${asset.token_id}...`);
+                                const poolRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/pool-status/?token_id=${asset.token_id}`);
+                                const poolData = await poolRes.json();
+                                
+                                let poolBalance = "0";
+                                let poolSalt = "0";
+                                let poolNonce = "0";
+
+                                if (poolData.status === "success" && poolData.encrypted_state) {
+                                    console.log("[STEP 1.2] Decrypting pool state on client...");
+                                    const decPool = await WalletService.decryptPoolState(poolData.encrypted_state);
+                                    if (decPool) {
+                                        poolBalance = decPool.balance || "0";
+                                        poolSalt = decPool.salt || "0";
+                                        poolNonce = (decPool.nonce || 0).toString();
+                                        console.log(`[STEP 1.2] SUCCESS: Pool Balance: ${poolBalance}`);
+                                    }
+                                }
+
+                                // --- PREPARE SECRETS ---
+                                const enclaveSecrets = {
+                                    tokenId: asset.token_id.toString(),
+                                    amount: asset.raw_balance, 
+                                    fee: "0", 
+                                    senderBalance: asset.raw_balance,
+                                    senderSalt: asset.salt || "0",
+                                    senderNonce: (asset.nonce || 0).toString(),
+                                    receiverBalance: poolBalance,    
+                                    receiverSalt: poolSalt,          
+                                    receiverNonce: poolNonce         
+                                };
+
+                                console.log("[STEP 1.3] Encrypting secrets for Enclave...");
+                                const encryptedPayload = await WalletService.encryptDataForAddress(
+                                    JSON.stringify(enclaveSecrets),
+                                    cleanEnclaveKey 
+                                );
+
+                                // --- GENERATE PROOF ---
+                                console.log("[STEP 1.4] Requesting ZK Proof from FastAPI...");
+                                const proofRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/generate-proof/`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Authorization': `Bearer ${token}`,
+                                        'Content-Type': 'application/json'
+                                    },
+                                    body: JSON.stringify({
+                                        encrypted_payload: encryptedPayload,
+                                        s_idx: asset.account_id,
+                                        r_idx: asset.token_id 
+                                    })
+                                });
+
+                                const proofData = await proofRes.json();
+                                console.log("[STEP 1.4] Received proofData response:", JSON.stringify(proofData).substring(0, 200) + "...");
+
+                                if (proofData.status !== "success" || !proofData.proof) {
+                                    console.error("[CRITICAL] Proof generation failed!", proofData);
+                                    throw new Error(`ZK Proof failed for ${asset.symbol}: ${proofData.details || 'No data'}`);
+                                }
+                                console.log("[STEP 1.5] Encrypting final states for blockchain...");
+                                const newSenderState = { 
+                                    balance: "0", 
+                                    salt: asset.salt || "0", 
+                                    nonce: parseInt(asset.nonce || 0) + 1 
+                                };
+                                const encSender = await WalletService.encryptDataForAddress(JSON.stringify(newSenderState), cleanPoolKey);
+
+                                const newPoolBalance = (BigInt(poolBalance) + BigInt(asset.raw_balance)).toString();
+                                const newPoolState = { balance: newPoolBalance, salt: poolSalt, nonce: parseInt(poolNonce) + 1 };
+                                const encReceiver = await WalletService.encryptDataForAddress(JSON.stringify(newPoolState), cleanPoolKey);
+
+                                // --- SUBMIT TO BRIDGE ---
+                                console.log("[STEP 1.6] Submitting trade to Bridge/Blockchain...");
+                                const timestamp = Date.now();
+                                const message = `liquidate:${asset.account_id}:${timestamp}`;
+                                const signature = await wallet.signMessage(message);
+
+                                const tradeRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/`, {
+                                    method: 'POST',
+                                    headers: {
+                                        'Authorization': `Bearer ${token}`,
+                                        'Content-Type': 'application/json'
+                                    },
+                                    body: JSON.stringify({
+                                        action: "liquidate",
+                                        signed_message: message,
+                                        signature: signature,
+                                        wallet_address: wallet.address,
+                                        data: {
+                                            s_id: asset.account_id,
+                                            r_id: asset.token_id,
+                                            proof: proofData.proof,
+                                            publicSignals: proofData.publicSignals,
+                                            enc_sender: encSender,
+                                            enc_receiver: encReceiver,
+                                            enc_pool: encReceiver 
+                                        }
+                                    })
+                                });
+
+                                const tradeResult = await tradeRes.json();
+                                if (!tradeRes.ok) {
+                                    console.error("[CRITICAL] Bridge submission failed:", tradeResult);
+                                    throw new Error(`Blockchain execution failed: ${tradeResult.message || 'Unknown'}`);
+                                }
+                                console.log(`[SUCCESS] ${asset.symbol} liquidated on-chain.`);
+                            }
+
+                            // --- IDENTITY WIPE ---
+                            console.log("\n[STEP 2] Wiping identity from Gateway...");
+                            setLiquidationStatus("WIPING NETWORK IDENTITY...");
+                            const deleteResponse = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/delete-account/`, {
+                                method: 'DELETE',
+                                headers: { 'Authorization': `Bearer ${token}` }
+                            });
+
+                            if (!deleteResponse.ok) throw new Error("Failed to decommission account on the network.");
+
+                            console.log("[STEP 3] Shredding local storage...");
+                            setLiquidationStatus("SHREDDING PRIVATE KEYS...");
+                            await AsyncStorage.clear();
+                            await SecureStore.deleteItemAsync('jwt_token');
+                            await SecureStore.deleteItemAsync('user_private_key'); 
+
+                            console.log("[COMPLETED] Account fully purged.");
+                            setIsLoggingOut(false);
+                            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+
+                        } catch (e) {
+                            console.error("\n[PROTOCOL-ERROR] 💥 CRASH DURING DECOMMISSION:", e.message);
+                            Alert.alert("Decommission Error", e.message);
+                            setIsLoggingOut(false);
+                        }
                     }
                 }
             ]
@@ -368,15 +534,7 @@ export default function ProfileScreen() {
                         </View>
                     </TouchableOpacity>
                 </View>
-                {/* 
-                <TouchableOpacity style={styles.actionButton} onPress={() => navigation.navigate('WalletSettings')} activeOpacity={0.7}>
-                    <View style={styles.actionInner}>
-                        <Wallet color="#C8E62E" size={20} />
-                        <Text style={styles.actionButtonText}>Wallet Settings</Text>
-                    </View>
-                    <ChevronRight size={18} color="#8A95A7" />
-                </TouchableOpacity>
-                */}
+
                 <TouchableOpacity style={styles.actionButton} onPress={handleSendEmail} activeOpacity={0.7}>
                     <View style={styles.actionInner}>
                         <Mail color="#C8E62E" size={20} />
@@ -390,9 +548,16 @@ export default function ProfileScreen() {
                         <LogOut color="#EF4444" size={20} />
                         <Text style={styles.logoutButtonText}>TERMINATE SESSION</Text>
                     </TouchableOpacity>
-                    <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount}>
-                        <AlertTriangle color="#FF0000" size={20} />
-                        <Text style={styles.deleteButtonText}>REMOVE ACCOUNT</Text>
+                    
+                    <TouchableOpacity style={styles.deleteButton} onPress={handleDeleteAccount} disabled={isLoggingOut}>
+                        {isLoggingOut ? (
+                            <ActivityIndicator size="small" color="#FF3B30" />
+                        ) : (
+                            <>
+                                <AlertTriangle color="#FF0000" size={20} />
+                                <Text style={styles.deleteButtonText}>REMOVE ACCOUNT</Text>
+                            </>
+                        )}
                     </TouchableOpacity>
                 </View>
             </ScrollView>
@@ -425,6 +590,33 @@ export default function ProfileScreen() {
                         )}
                     </View>
                 </Pressable>
+            </Modal>
+
+            <Modal visible={isLoggingOut} transparent animationType="fade">
+                <View style={styles.modalOverlay}>
+                    <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={{ width: 140, height: 140 }} />
+                    <Text style={{ 
+                        color: '#C8E62E', 
+                        fontSize: 15, 
+                        fontWeight: 'bold', 
+                        marginTop: 20, 
+                        fontFamily: monoFont,
+                        letterSpacing: 1,
+                        textAlign: 'center'
+                    }}>
+                        {liquidationStatus}
+                    </Text>
+                    <Text style={{ 
+                        color: '#8A95A7', 
+                        fontSize: 11, 
+                        marginTop: 12, 
+                        fontFamily: monoFont,
+                        textAlign: 'center',
+                        paddingHorizontal: 40
+                    }}>
+                        Generating Zero-Knowledge proofs to securely burn assets and recycle state leaves. Please do not close the app.
+                    </Text>
+                </View>
             </Modal>
         </SafeAreaView>
     );
@@ -625,7 +817,7 @@ const styles = StyleSheet.create({
     },
     modalOverlay: {
         flex: 1,
-        backgroundColor: 'rgba(4, 10, 20, 0.65)',
+        backgroundColor: 'rgba(4, 10, 20, 0.95)',
         justifyContent: 'center',
         alignItems: 'center',
     },

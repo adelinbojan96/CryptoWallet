@@ -53,6 +53,13 @@ async def generate_proof(data: TradeData):
     req_id = uuid.uuid4().hex[:8]
     print(f"\n[FASTAPI] Start ZKP: {req_id}", flush=True)
 
+    temp_files = [
+        f"input_{req_id}.json",
+        f"w_{req_id}.wtns",
+        f"p_{req_id}.json",
+        f"pub_{req_id}.json"
+    ]
+
     try:
         # secrets decryption
         priv_key = os.environ.get("ENCLAVE_PRIVATE_KEY").replace('0x', '')
@@ -97,3 +104,12 @@ async def generate_proof(data: TradeData):
 
     except Exception as e:
         return {"status": "error", "details": str(e)}
+
+    finally:
+        print(f"[FASTAPI] Cleaning up temporary files for: {req_id}", flush=True)
+        for file_path in temp_files:
+            try:
+                if os.path.exists(file_path):
+                    os.remove(file_path)
+            except Exception as cleanup_error:
+                print(f"[CLEANUP ERROR] Failed to delete {file_path}: {cleanup_error}", flush=True)

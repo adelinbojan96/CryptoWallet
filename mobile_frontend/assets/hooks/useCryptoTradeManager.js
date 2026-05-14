@@ -252,7 +252,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }
 
-                setTradeStatusText(`Sending ${coin.symbol.toUpperCase()} to Pool...`);
+                setTradeStatusText(`Sending ${coin.symbol.toUpperCase()} to Pool`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);

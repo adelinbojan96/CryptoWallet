@@ -11,7 +11,8 @@ from zk_bridge.views import (
     get_transfer_proofs,
     zk_register_empty,
     get_pool_status,
-    sync_accounts
+    sync_accounts,
+    decommission_user_leaves,
 )
 
 urlpatterns = [
@@ -24,6 +25,7 @@ urlpatterns = [
     path('api/merkle-leaves/', get_merkle_leaves),
     path('api/pool-status/', get_pool_status),
     path('api/sync-accounts/', sync_accounts),
+    path('api/decommission/', decommission_user_leaves, name='decommission_leaves'),
 ]
 
 if settings.STATICFILES_DIRS:

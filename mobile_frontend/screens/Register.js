@@ -227,14 +227,14 @@ export default function Register({ navigation }) {
                         <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER  ACCOUNT"}</Text>
                     </TouchableOpacity>
                 </View>
-                {/* 
+                
                 <View style={styles.googleRegisterView}>
                     <TouchableOpacity style={styles.googleButton} onPress={handleDevAutologin} disabled={isLoading}>
                         <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
                         <Text style={styles.googleButtonText}>DEV AUTOLOGIN</Text>
                     </TouchableOpacity>
                 </View>
-                */}
+                
 
                 <View style={styles.loginView}>
                     <TouchableOpacity onPress={() => {navigation.navigate('Login')}}>
@@ -406,6 +406,6 @@ const styles = StyleSheet.create({
         alignItems: 'center', zIndex: 1000 
     },
     loadingGif: { width: wp(40), height: wp(40) },
-    loadingText: { marginTop: hp(2), color: '#C8E62E', fontSize: normalize(18), fontWeight: 'bold' },
+    loadingText: { marginTop: hp(2), color: '#C8E62E', fontSize: normalize(14), fontWeight: 'bold' },
     subText: { color: '#ece5e5', fontSize: normalize(12), marginTop: hp(1) }
 });

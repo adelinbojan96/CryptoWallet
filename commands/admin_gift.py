@@ -140,6 +140,7 @@ def give_gift_api(req: GiftRequest):
 
         # 5. ZKP Request
         private_inputs = {
+            "tokenId": "0",
             "amount": str(gift_amount),
             "fee": "0",
             "senderBalance": str(pool_state["balance"]),

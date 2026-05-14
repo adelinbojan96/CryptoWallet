@@ -484,3 +484,32 @@ def zk_register_empty(request):
         })
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+@csrf_exempt
+def decommission_user_leaves(request):
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=400)
+    try:
+        data = json.loads(request.body)
+        wallet_address = data.get("wallet_address", "").lower()
+
+        if not wallet_address:
+            return JsonResponse({"error": "Missing wallet_address"}, status=400)
+
+        result = db.accounts.update_many(
+            {"wallet_address": wallet_address},
+            {"$set": {
+                "encrypted_state": "",
+                "wallet_address": "",
+                "user_id": 0
+            }}
+        )
+
+        return JsonResponse({
+            "status": "success",
+            "message": "Leaves recycled.",
+            "slots_freed": result.modified_count
+        })
+    except Exception as e:
+        traceback.print_exc()
+        return JsonResponse({"error": str(e)}, status=500)

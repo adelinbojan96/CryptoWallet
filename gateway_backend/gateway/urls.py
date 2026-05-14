@@ -22,6 +22,7 @@ from .views import (
     SyncAccountsProxyView,
     PublicTokensView,
     ZkGenerateProofProxyView,
+    DeleteAccountView,
 )
 
 urlpatterns = [
@@ -46,6 +47,7 @@ urlpatterns = [
     path('user-info/', UserInfoView.as_view(), name='user_info'),
     path('pool-status/', PoolStatusProxyView.as_view(), name='pool_status_proxy'),
     path('public-tokens/', PublicTokensView.as_view(), name='public_tokens'),
+    path('delete-account/', DeleteAccountView.as_view(), name='delete_account'),
     # contacts
     path('contacts/', ContactListView.as_view(), name='contact_list'),
     path('contacts/request/', RequestContactView.as_view(), name='request_contact'),

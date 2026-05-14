@@ -244,8 +244,17 @@ class GoogleAuthView(APIView):
             base_username = name.replace(" ", "").lower() or email.split('@')[0]
             random_suffix = ''.join(random.choices(string.digits, k=4))
             new_username = f"{base_username[:10]}{random_suffix}"
+            existing_ids = set(User.objects.values_list('id', flat=True))
+            next_id = 1
+            while next_id in existing_ids:
+                next_id += 1
 
-            user = User.objects.create_user(username=new_username, email=dummy_auth_email, password=User.objects.make_random_password())
+            user = User.objects.create_user(
+                id=next_id,
+                username=new_username,
+                email=dummy_auth_email,
+                password=User.objects.make_random_password()
+            )
             user.is_active = True
             user.save()
 
@@ -377,7 +386,14 @@ class VerifyEmailView(APIView):
                     "</h2>"
                 )
 
+            existing_ids = set(User.objects.values_list('id', flat=True))
+
+            next_id = 1
+            while next_id in existing_ids:
+                next_id += 1
+
             user = User.objects.create_user(
+                id=next_id,
                 username=user_data['username'],
                 password=user_data['password'],
                 email=dummy_auth_email
@@ -760,6 +776,29 @@ class UserInfoView(APIView):
             }, status=200)
         except UserProfile.DoesNotExist:
             return Response({"error": "User not found on the network"}, status=404)
+
+class DeleteAccountView(APIView):
+    permission_classes = [IsAuthenticated]
+
+    def delete(self, request):
+        user = request.user
+        try:
+            profile = UserProfile.objects.get(user=user)
+            wallet_address = profile.wallet_address
+            bridge_resp = requests.post(
+                f"{ZK_SERVICE_URL}/decommission/",
+                json={"wallet_address": wallet_address},
+                timeout=15
+            )
+
+            if bridge_resp.status_code != 200:
+                return Response({"error": "Failed to decommission slots on the ZK Bridge."}, status=500)
+
+            user.delete()
+
+            return Response({"status": "success", "message": "Account liquidated and identity wiped."})
+        except Exception as e:
+            return Response({"error": str(e)}, status=500)
 
 class AIChatProxyView(APIView):
     permission_classes = [AllowAny]

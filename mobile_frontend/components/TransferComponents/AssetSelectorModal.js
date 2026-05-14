@@ -79,11 +79,27 @@ export function AssetSelectorModal({ isOpen, onClose, assets, onSelect, currentA
 
 const styles = StyleSheet.create({
     modalOverlay: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.6)', justifyContent: 'center', alignItems: 'center' },
-    modalContent: { width: '85%', backgroundColor: '#1A2942', borderRadius: 24, borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', padding: 24 },
+    modalContent: { 
+    width: '85%', 
+    backgroundColor: 'rgba(26, 41, 66, 0.70)', 
+    borderRadius: 24, 
+    borderWidth: 1, 
+    borderColor: 'rgba(42, 59, 85, 0.4)',      
+    padding: 24 
+},
     modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 },
     modalTitle: { color: 'white', fontSize: 20, fontWeight: '600', letterSpacing: 1.1 },
     modalBody: { gap: 12 },
-    assetOption: { backgroundColor: 'rgba(42, 59, 85, 0.3)', borderWidth: 1, borderColor: 'rgba(42, 59, 85, 0.5)', borderRadius: 12, padding: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+    assetOption: { 
+    backgroundColor: 'rgba(26, 41, 66, 0.2)',  
+    borderWidth: 1, 
+    borderColor: 'rgba(42, 59, 85, 0.35)',
+    borderRadius: 12, 
+    padding: 16, 
+    flexDirection: 'row', 
+    alignItems: 'center', 
+    justifyContent: 'space-between' 
+},
     assetOptionSelected: { backgroundColor: 'rgba(200, 230, 46, 0.1)', borderColor: 'rgba(200, 230, 46, 0.5)' },
     assetOptionLeft: { flexDirection: 'row', alignItems: 'center', gap: 12 },
     assetIconSmall: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },

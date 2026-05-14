@@ -61,11 +61,11 @@ export function useLivePrices(coinId = 'all') {
                     reconnectTimeouts.current[id] = setTimeout(() => connect(id), 3000);
                 }
             };
-
+            /*    
             ws.onerror = (e) => {
                 console.log("WS Error:", e.message);
             };
-
+            */
             sockets.current[id] = ws;
 
         } catch (error) {
