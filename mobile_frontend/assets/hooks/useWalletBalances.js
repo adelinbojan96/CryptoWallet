@@ -3,6 +3,7 @@ import { DeviceEventEmitter } from 'react-native';
 import { WalletService } from '../../components/WalletService'; 
 import { ethers } from 'ethers';
 import AsyncStorage from '@react-native-async-storage/async-storage'; 
+import * as SecureStore from 'expo-secure-store';
 
 export const useWalletBalances = (user) => {
     const [usdAsset, setUsdAsset] = useState(null);
@@ -39,8 +40,8 @@ export const useWalletBalances = (user) => {
             const lastFetchTime = lastFetchStr ? parseInt(lastFetchStr, 10) : 0;
             const now = Date.now();
             
-            if (now - lastFetchTime < 60000 && !showLoading) {
-                console.log("[Balances] Skipping network sync, last fetch was less than 60s ago.");
+            if (now - lastFetchTime < 90000 && !showLoading) {
+                console.log("[Balances] Skipping network sync, last fetch was less than 90s ago.");
                 setIsLoading(false);
                 return; 
             }
@@ -50,10 +51,14 @@ export const useWalletBalances = (user) => {
 
             const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
             
+            const token = await SecureStore.getItemAsync('jwt_token');
+
             console.log("[Balances] Fetching token prices and account states...");
             const [priceResp, syncResp] = await Promise.all([
                 fetch(`${GATEWAY_URL}/public-tokens/`),
-                fetch(`${GATEWAY_URL}/sync-accounts/?last_id=-1`)
+                fetch(`${GATEWAY_URL}/sync-accounts/?last_id=-1`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                })
             ]);
 
             const priceData = await priceResp.json();
@@ -199,7 +204,9 @@ export const useWalletBalances = (user) => {
 
     useEffect(() => {
         loadFromCache().then(() => refreshBalances(false));
-        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', () => refreshBalances(false));
+        const sub = DeviceEventEmitter.addListener('REFRESH_BALANCES', (force = false) => {
+            refreshBalances(force);
+        });
         return () => sub.remove();
     }, [refreshBalances]);
 

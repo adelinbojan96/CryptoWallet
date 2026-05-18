@@ -23,6 +23,7 @@ from .views import (
     PublicTokensView,
     ZkGenerateProofProxyView,
     DeleteAccountView,
+    DeleteContactView,
 )
 
 urlpatterns = [
@@ -52,6 +53,7 @@ urlpatterns = [
     path('contacts/', ContactListView.as_view(), name='contact_list'),
     path('contacts/request/', RequestContactView.as_view(), name='request_contact'),
     path('contacts/accept/', AcceptContactView.as_view(), name='accept_contact'),
+    path('contacts/<int:contact_id>/', DeleteContactView.as_view(), name='delete_contact'),
     # ai
     path('vola/chat/', AIChatProxyView.as_view(), name='vola_chat_proxy'),
 ]

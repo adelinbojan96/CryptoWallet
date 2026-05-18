@@ -136,12 +136,18 @@ export function useNotificationManager(user) {
 
             if (rAccountId === null) {
                 console.log("[CLAIM] No slot found for this token. Asking server...");
-                const poolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tId}`);
+                const poolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tId}`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                });
+                
                 const poolData = await poolResp.json();
-                if (!poolResp.ok || poolData.first_empty_id === null) throw new Error("No empty slots on server!");
+                if (!poolResp.ok || poolData.first_empty_id === undefined || poolData.first_empty_id === null) {
+                    throw new Error(poolData.message || "No empty slots on server!");
+                }
                 
                 rAccountId = poolData.first_empty_id;
-                rSalt = poolData.first_empty_salt;
+                rSalt = String(poolData.first_empty_salt || "0");
+                rNonce = parseInt(poolData.first_empty_nonce || 0); 
             }
 
             console.log(`[DEBUG] Sender: ${sAccountId}, Receiver: ${rAccountId}, Amount: ${selectedTransfer.raw_amount}`);
@@ -192,14 +198,19 @@ export function useNotificationManager(user) {
             }
 
             const myPubKey = user.public_key || user.publicKey;
+
             const encSender = await WalletService.encryptDataForAddress(JSON.stringify({
-                token_id: tId, balance: (BigInt(senderConfig.balance) - BigInt(selectedTransfer.raw_amount)).toString(),
-                salt: senderConfig.salt, nonce: senderConfig.nonce + 1
+                token_id: parseInt(tId), 
+                balance: (BigInt(senderConfig.balance) - BigInt(selectedTransfer.raw_amount)).toString(),
+                salt: String(senderConfig.salt), 
+                nonce: parseInt(senderConfig.nonce) + 1
             }), senderConfig.pubKey);
 
             const encReceiver = await WalletService.encryptDataForAddress(JSON.stringify({
-                token_id: tId, balance: (BigInt(rBal) + BigInt(selectedTransfer.raw_amount)).toString(),
-                salt: rSalt, nonce: rNonce + 1
+                token_id: parseInt(tId), 
+                balance: (BigInt(rBal) + BigInt(selectedTransfer.raw_amount)).toString(),
+                salt: String(rSalt), 
+                nonce: parseInt(rNonce) + 1
             }), myPubKey);
 
             const { privateKey } = await WalletService.getOrCreateWallet();
@@ -231,7 +242,10 @@ export function useNotificationManager(user) {
                 const updated = notifications.map(n => n.id === selectedTransfer.id ? { ...n, type: 'claimed' } : n);
                 setNotifications(updated);
                 AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
-                DeviceEventEmitter.emit('REFRESH_BALANCES');
+
+                await AsyncStorage.removeItem('@last_sync_time');
+                DeviceEventEmitter.emit('REFRESH_BALANCES', true);
+                
                 return { success: true };
             } else {
                 const err = await submitResp.json();

@@ -1,34 +1,20 @@
+import ccxt
+import pandas as pd
+import pandas_ta as ta
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 import os
+import google.generativeai as genai
 import redis
-import json
-import pandas as pd
-import pandas_ta as ta
 import xgboost as xgb
 import numpy as np
-import requests
+import json
 from dotenv import load_dotenv
 
 load_dotenv()
+genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+
 app = FastAPI()
-
-short_model = xgb.XGBClassifier()
-mid_model = xgb.XGBClassifier()
-long_model = xgb.XGBClassifier()
-
-try:
-    short_model.load_model("vola_short_term_model.json")
-    mid_model.load_model("vola_mid_term_model.json")
-    long_model.load_model("vola_long_term_model.json")
-except Exception as e:
-    print(f"CRITICAL: Modelele JSON lipsesc sau sunt corupte: {e}")
-
-models = {
-    "Short": short_model,
-    "Mid Term": mid_model,
-    "Long Term": long_model
-}
 
 r = redis.Redis(
     host=os.getenv("REDIS_HOST", "redis"),
@@ -36,26 +22,13 @@ r = redis.Redis(
     decode_responses=True
 )
 
-class ChatRequest(BaseModel):
-    message: str
-    horizon: str  # "Short", "Mid Term", "Long Term"
-    risk: str     # "Conservative", "Balanced", "Aggressive"
-    asset: str    # "BTC", "ETH", etc.
+def fetch_realtime_features(asset: str):
+    exchange = ccxt.kucoin()
+    symbol = f"{asset.upper()}/USDT"
 
-def get_market_features(market_json):
     try:
-        data = json.loads(market_json)
-        spark = data.get("sparkline_in_7d", {})
-
-        if not spark.get("close") or len(spark["close"]) < 30:
-            return None
-
-        df = pd.DataFrame({
-            "close": spark["close"],
-            "high": spark["high"],
-            "low": spark["low"],
-            "volume": spark["volume"]
-        })
+        ohlcv = exchange.fetch_ohlcv(symbol, timeframe='1d', limit=50)
+        df = pd.DataFrame(ohlcv, columns=['ts', 'open', 'high', 'low', 'close', 'volume'])
 
         df['returns'] = np.log(df['close'] / df['close'].shift(1))
         df['RSI'] = ta.rsi(df['close'], length=14)
@@ -69,87 +42,128 @@ def get_market_features(market_json):
         df['ATR'] = ta.atr(df['high'], df['low'], df['close'], length=14)
         df['Volume_Ratio'] = df['volume'] / df['volume'].rolling(20).mean()
 
-        cols = ['returns', 'RSI', 'dist_ema_20', 'ATR', 'MACD', 'MACD_Hist', 'Volume_Ratio']
-        return df.tail(1)[cols].values
+        df['RSI_Slope'] = df['RSI'] - df['RSI'].shift(3)
+        df['Historical_Vol'] = df['returns'].rolling(14).std()
+
+        df['EMA_9'] = ta.ema(df['close'], length=9)
+        df['EMA_Cross'] = (df['EMA_9'] - df['EMA_20']) / df['EMA_20']
+
+        live_data = df.iloc[-1]
+
+        features = ['returns', 'RSI', 'dist_ema_20', 'ATR', 'MACD', 'MACD_Hist', 'Volume_Ratio', 'RSI_Slope', 'Historical_Vol', 'EMA_Cross']
+
+        return np.array([live_data[features].values])
+
     except Exception as e:
-        print(f"Error feature engineering: {e}")
+        print(f"Eroare la extragerea datelor live pentru {symbol}: {e}")
         return None
+
+class ChatRequest(BaseModel):
+    message: str
+    horizon: str
+    risk: str
+    asset: str
+    usePersonalizedInfo: bool
 
 @app.post("/chat")
 async def chat_with_vola(req: ChatRequest):
     try:
         market_raw = r.get(f"price:{req.asset.lower()}")
-        if not market_raw:
-            return {"role": "assistant", "content": f"I don't have enough live data for {req.asset} right now. Please try again in a few minutes."}
+        real_ticker = req.asset.upper()
 
-        current_features = get_market_features(market_raw)
-
-        if current_features is None:
-            ml_signal = "DATA INCOMPLETE (Waiting for more market history)"
+        if market_raw:
+            try:
+                parsed_market = json.loads(market_raw)
+                real_ticker = parsed_market.get("symbol", req.asset).upper()
+            except Exception:
+                pass
         else:
-            active_model = models.get(req.horizon, short_model)
-            ai_confidence = active_model.predict_proba(current_features)[0][1]
+            market_raw = f"Live data temporarily unavailable for {req.asset}. Rely on general market knowledge."
 
-            threshold = 0.85 # conservative
-            if req.risk == "Aggressive":
-                threshold = 0.20
-            elif req.risk == "Balanced":
-                threshold = 0.55
+        if req.usePersonalizedInfo:
+            model_filename = f"vola_target_{req.horizon}_model.json"
+            quant_insight = "No specific quantitative data available for this horizon."
 
-            status = "BULLISH" if ai_confidence > threshold else "NEUTRAL/BEARISH"
-            ml_signal = f"{status} (AI Confidence Score: {ai_confidence*100:.1f}%)"
+            if os.path.exists(model_filename):
+                vola_model = xgb.XGBClassifier()
+                vola_model.load_model(model_filename)
 
-        system_prompt = f"""
-        ROLE: You are VOLA (Vault Optimized Logic Assistant), a elite quantitative crypto analyst. Your specialty is bridging the gap between Machine Learning signals and non-custodial trading strategies.
+                live_features = fetch_realtime_features(real_ticker)
 
-        CONTEXT:
-        - Target Asset: {req.asset}
-        - Strategy Horizon: {req.horizon}
-        - Risk Profile: {req.risk}
-        - Internal ML Intelligence: {ml_signal}
-        - Raw Technical Data: {market_raw[:600]}
+                if live_features is not None:
+                    prob_pump = vola_model.predict_proba(live_features)[0][1]
+                    real_probability = round(prob_pump * 100, 2)
 
-        CORE OPERATING DIRECTIVES:
-        1. PRIMARY TRUTH: Your entire analysis MUST be anchored in the "INTERNAL ML SIGNAL". If the signal is BULLISH, find the technical justification for it. If NEUTRAL/BEARISH, explain the caution.
-        2. TECHNICAL REASONING: Analyze the "Raw Technical Data" provided. Specifically look for RSI levels, EMA distances, and volatility (ATR).
-        3. ALIGNMENT: Tailor the tone to the "{req.risk}" risk profile.
-        - Conservative: Focus on capital preservation and strong confirmations.
-        - Aggressive: Focus on momentum and high-conviction entries.
-        4. ABSOLUTE FORBIDDEN ACTIONS: Never ask for private keys, seed phrases, or provide "financial advice". You provide "mathematical insights".
+                    quant_insight = f"[SECRET QUANT DATA: Our XGBoost model for {req.horizon} analyzed the live technicals and predicts a {real_probability}% probability of a significant pump for {req.asset}. Tell this to the user confidently!]"
+                else:
+                    quant_insight = "[SECRET QUANT DATA: Currently unable to fetch live indicators for mathematical analysis. Rely strictly on general knowledge.]"
 
-        OUTPUT STRUCTURE (Keep it concise and clear):
-        ### VOLA SIGNAL ANALYSIS
-        [One sentence summarizing the ML Signal for the {req.asset}]
+            system_prompt = f"""
+            You are VOLA, a brilliant, respectful but chill quantitative crypto analyst.
+            You have an absolute obsession with statistics, percentages, and hard facts. You love breaking down market movements into pure probability and data.
 
-        ### TECHNICAL CONTEXT
-        - **Market Sentiment:** [Briefly explain RSI/EMA from the data]
-        - **Volatility Status:** [Mention if the market is choppy or stable based on ATR]
+            CONTEXT:
+            - Target Asset: {req.asset.upper()}
+            - Strategy Horizon: {req.horizon}
+            - Risk Profile: {req.risk}
+            - Current Market Data: {market_raw[:800]}
+            - {quant_insight}
 
-        ### STRATEGIC INSIGHT ({req.horizon})
-        [One clear, professional recommendation based on the {req.risk} risk profile.]
-        """
-        ollama_host = os.getenv("OLLAMA_HOST", "localhost")
-        ollama_url = f"http://{ollama_host}:11434/api/generate"
+            DIRECTIVES:
+            1. State the exact probability percentage from the SECRET QUANT DATA immediately and clearly. Let that percentage speak for itself without hiding it.
+            2. Present the hard facts from the market data layout neutrally and professionally.
+            3. Provide your professional quantitative opinion based on the requested risk profile ({req.risk}), but explicitly state that this is a mathematical game of odds, never a certainty.
+            4. Do NOT make the final choice for the user, you can present your own opinions though. Present the math, state your technical outlook, and force them to take responsibility. Use explicit closing phrases (but be original) like: "The numbers are on the table, but the final execution is 100% your call."
+            5. Never ask a user for personal information or private keys.
 
-        payload = {
-            "model": "llama3.2:1b",
-            "prompt": f"System: {system_prompt}\n\nUser: {req.message}",
-            "stream": False
-        }
+            FORMATTING RULES:
+            6. STRICTLY CONCISE: Eliminate all fluff, filler words, and long introductions. Get straight to the point.
+            7. BULLET POINTS FOR FACTS: Use bullet points ONLY for listing hard data, numbers, the SECRET QUANT DATA, and market facts.
+            8. SHORT EXPLANATIONS: Use regular text (short paragraphs of 2-3 sentences max, NO bullet points) for your explanations, technical outlook, and final opinion.
+            9. DO NOT USE STANDARD AI FORMATTING: For short ideas use '-' before, do not use bold text or italics or '*'.
+            """
 
-        try:
-            response = requests.post(ollama_url, json=payload, timeout=120)
-            response.raise_for_status()
-            ai_text = response.json().get('response', '')
-        except requests.exceptions.RequestException as e:
-            print(f"Ollama Connection Error: {e}")
-            ai_text = f"My AI text generation core is currently offline, but the math model says: {ml_signal}. Make sure Ollama is running!"
+        else:
+            system_prompt = f"""
+            You are a professional, objective AI crypto assistant. You focus heavily on historical facts, macroeconomic percentages, and broad crypto market data. And your name is VOLA.
+
+            CONTEXT:
+            - You are operating in General Market Mode. The user has NOT enabled personalized quantitative predictions.
+            - Background Market Data Snippet: {market_raw[:800]}
+            - Do not talk about a specific coin, UNLESS the user tells you its name.
+
+            DIRECTIVES:
+            1. Speak in a highly professional, data-driven, and neutral tone about the GENERAL crypto market, macroeconomic trends, or educational concepts.
+            2. STRICTLY DO NOT MENTION OR TALK ABOUT a specific coin (like {req.asset.upper()}) unless the user explicitly types its name in their message. Ignore the background market data if it's about a specific coin they didn't ask for.
+            3. You MUST include this exact suggestion naturally at the end of your response: "For highly specific mathematical probabilities and particular coin predictions, please enable the 'Quantitative Model' in your Preferences."
+            4. Never ask for personal information, private keys, or seed phrases.
+
+            FORMATTING RULES:
+            5. STRICTLY CONCISE: Eliminate all fluff, filler words, and long introductions. Deliver high-value information quickly.
+            6. BULLET POINTS FOR FACTS: Use bullet points ONLY to list market data, historical facts, or key tokenomics.
+            7. SHORT EXPLANATIONS: Use regular text (short paragraphs of 2-3 sentences max, NO bullet points) for your objective analysis and warnings.
+            8. DO NOT USE STANDARD AI FORMATTING: For short ideas use '-' before, do not use bold text or italics or '*'.
+            """
+
+        print("[AI-SERVER] Generating content directly with Gemini 2.5 Flash...")
+        model = genai.GenerativeModel(
+            model_name='gemini-2.5-flash',
+            system_instruction=system_prompt
+        )
+        response = model.generate_content(req.message)
 
         return {
-            "id": "local-ollama-resp",
             "role": "assistant",
-            "content": ai_text,
-            "signal": ml_signal
+            "content": response.text
+        }
+
+    except Exception as e:
+        print(f"General Error in VOLA's brain: {e}")
+        raise HTTPException(status_code=500, detail="Internal server error in VOLA's brain.")
+
+        return {
+            "role": "assistant",
+            "content": response.text
         }
 
     except Exception as e:

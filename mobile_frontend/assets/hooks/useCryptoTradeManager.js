@@ -13,21 +13,25 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
     const waitForPoolSync = async (tokenId, oldEncryptedState) => {
         const GATEWAY_URL = process.env.EXPO_PUBLIC_GATEWAY_URL;
+        const jwtToken = await SecureStore.getItemAsync('jwt_token'); 
         const startTime = Date.now();
         const timeout = 10000; 
 
         while (Date.now() - startTime < timeout) {
             try {
-                const resp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tokenId}`);
+                const resp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${tokenId}`, {
+                    headers: { 'Authorization': `Bearer ${jwtToken}` } 
+                });
+                
                 if (resp.ok) {
                     const data = await resp.json();
-
                     if (data.encrypted_state !== oldEncryptedState) {
                         console.log(`[SYNC] Pool ${tokenId} synced successfully in DB!`);
                         return true;
                     }
                 }
             } catch (e) {
+
                 console.warn("[SYNC] Verification error, retrying...", e.message);
             }
             
@@ -176,6 +180,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         setIsTrading(true);
 
         try {
+            const jwtToken = await SecureStore.getItemAsync('jwt_token');
             const myUsdProfile = {
                 accountId: usdAsset?.account_id || 0,
                 balance: usdAsset?.raw_balance || "0",
@@ -196,7 +201,9 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 // ================= BUY (USD -> CRYPTO) =================
                 setTradeStatusText('Sending USD to Liquidity Pool');
                 
-                const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
+                const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`, {
+                    headers: { 'Authorization': `Bearer ${jwtToken}` }
+                });
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
                 const usdPoolData = await usdPoolResp.json();
                 const decUsdPool = await WalletService.decryptPoolState(usdPoolData.encrypted_state);
@@ -216,7 +223,9 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
                 setTradeStatusText(`Receiving ${coin.symbol.toUpperCase()}`);
                 
-                const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
+                const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`, {
+                    headers: { 'Authorization': `Bearer ${jwtToken}` }
+                });
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
                 const cryptoPoolData = await cryptoPoolResp.json();
                 const decCryptoPool = await WalletService.decryptPoolState(cryptoPoolData.encrypted_state);
@@ -254,7 +263,9 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
                 setTradeStatusText(`Sending ${coin.symbol.toUpperCase()} to Pool`);
                 
-                const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`);
+                const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`, {
+                    headers: { 'Authorization': `Bearer ${jwtToken}` }
+                });
                 if (!cryptoPoolResp.ok) throw new Error(`${coin.symbol.toUpperCase()} Liquidity Pool is missing or offline!`);
                 const cryptoPoolData = await cryptoPoolResp.json();
                 const decCryptoPool = await WalletService.decryptPoolState(cryptoPoolData.encrypted_state);
@@ -274,7 +285,9 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
                 setTradeStatusText('Receiving USD from Pool');
                 
-                const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`);
+                const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`, {
+                    headers: { 'Authorization': `Bearer ${jwtToken}` }
+                });
                 if (!usdPoolResp.ok) throw new Error("USD Liquidity Pool is missing or offline!");
                 const usdPoolData = await usdPoolResp.json();
                 const decUsdPool = await WalletService.decryptPoolState(usdPoolData.encrypted_state);
@@ -322,7 +335,8 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
             await AsyncStorage.setItem('session_txs', JSON.stringify([newTx, ...txs]));
 
             Alert.alert("Success", "Atomic ZKP Swap completed successfully!");
-            DeviceEventEmitter.emit('REFRESH_BALANCES');
+            await AsyncStorage.removeItem('@last_sync_time');
+            DeviceEventEmitter.emit('REFRESH_BALANCES', true);
             if(refreshBalances) refreshBalances(true);
 
         } catch (error) {

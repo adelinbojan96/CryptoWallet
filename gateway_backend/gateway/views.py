@@ -161,7 +161,7 @@ class ZkAcceptProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkTradeProxyView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         try:
@@ -184,7 +184,7 @@ class ZkTradeProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class SyncAccountsProxyView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, *args, **kwargs):
         try:
@@ -527,7 +527,7 @@ class UpdateUserView(APIView):
         return Response({"message": "User updated successfully.", "avatar_id": profile.avatar_id}, status=200)
 
 class CurrenciesView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     def get(self, request, user_id):
         try:
             response = requests.get(f"{ZK_SERVICE_URL}/internal/currencies/{user_id}/")
@@ -697,7 +697,7 @@ class MerkleLeavesProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkGetProofsProxyView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         try:
@@ -707,7 +707,7 @@ class ZkGetProofsProxyView(APIView):
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class PoolStatusProxyView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
     def get(self, request, *args, **kwargs):
         try:
             token_id = request.query_params.get('token_id', '0')
@@ -801,7 +801,7 @@ class DeleteAccountView(APIView):
             return Response({"error": str(e)}, status=500)
 
 class AIChatProxyView(APIView):
-    permission_classes = [AllowAny]
+    permission_classes = [IsAuthenticated]
 
     def post(self, request, *args, **kwargs):
         try:

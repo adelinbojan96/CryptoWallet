@@ -227,14 +227,14 @@ export default function Register({ navigation }) {
                         <Text style={styles.buttonText}>{isLoading ? "PROCESSING..." : "REGISTER  ACCOUNT"}</Text>
                     </TouchableOpacity>
                 </View>
-                
+                {/* 
                 <View style={styles.googleRegisterView}>
                     <TouchableOpacity style={styles.googleButton} onPress={handleDevAutologin} disabled={isLoading}>
                         <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
                         <Text style={styles.googleButtonText}>DEV AUTOLOGIN</Text>
                     </TouchableOpacity>
                 </View>
-                
+                */}
 
                 <View style={styles.loginView}>
                     <TouchableOpacity onPress={() => {navigation.navigate('Login')}}>

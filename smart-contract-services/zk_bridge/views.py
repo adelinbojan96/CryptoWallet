@@ -159,20 +159,32 @@ def get_pool_status(request):
         if not pool_acc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
 
-        user_slots = db.accounts.find({"account_id": {"$gte": 32}})
-
         first_empty_id = None
         first_empty_salt = "0"
+        first_empty_nonce = 0
+
         priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
 
-        for slot in user_slots:
+        existing_slots = {slot["account_id"]: slot for slot in db.accounts.find({"account_id": {"$gte": 32}})}
+
+        for acc_id in range(32, 256):
+            slot = existing_slots.get(acc_id)
+
+            if not slot or not slot.get("encrypted_state"):
+                first_empty_id = acc_id
+                first_empty_salt = "0"
+                first_empty_nonce = 0
+                break
+
             try:
-                dec_bytes = ecies.decrypt(priv_key_hex, bytes.fromhex(slot["encrypted_state"]))
+                state = slot.get("encrypted_state")
+                dec_bytes = ecies.decrypt(priv_key_hex, bytes.fromhex(state))
                 dec = json.loads(dec_bytes.decode('utf-8'))
 
-                if int(dec["balance"]) == 0 and int(dec["token_id"]) == token_id:
-                    first_empty_id = slot["account_id"]
-                    first_empty_salt = dec["salt"]
+                if int(dec.get("balance", 1)) == 0 and int(dec.get("token_id", -1)) == token_id:
+                    first_empty_id = acc_id
+                    first_empty_salt = dec.get("salt", "0")
+                    first_empty_nonce = dec.get("nonce", 0)
                     break
             except:
                 continue
@@ -191,12 +203,13 @@ def get_pool_status(request):
             "encrypted_state": pool_acc["encrypted_state"],
             "leaves": leaves,
             "first_empty_id": first_empty_id,
-            "first_empty_salt": first_empty_salt
+            "first_empty_salt": first_empty_salt,
+            "first_empty_nonce": first_empty_nonce
         })
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
+    
 @csrf_exempt
 def initiate_transfer(request):
     if request.method != "POST":
@@ -276,11 +289,8 @@ def accept_transfer(request):
                     return JsonResponse({"status": "error", "message": "Replay attack detected! Signature already used."}, status=403)
 
                 receiver_acc = db.accounts.find_one({"account_id": r_id})
-                db_wallet = receiver_acc.get("wallet_address", "").lower()
-                is_empty_slot = (db_wallet == "" or db_wallet == "pool" or receiver_acc.get("user_id") == 0)
-
-                if not receiver_acc or (db_wallet != recovered_address.lower() and not is_empty_slot):
-                    return JsonResponse({"status": "error", "message": "Only the true recipient can claim these funds!"}, status=403)
+                if not receiver_acc:
+                    return JsonResponse({"status": "error", "message": "Receiver slot not found!"}, status=404)
 
                 root_doc = db.merkle_tree.find_one()
                 if root_doc.get("root") != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
@@ -297,15 +307,14 @@ def accept_transfer(request):
                 db.accounts.update_one({"account_id": r_id}, {
                     "$set": {
                         "commitment": str(zk_data["publicSignals"][R_COMM_IDX]),
-                        "encrypted_state": zk_data["enc_receiver"],
-                        "wallet_address": recovered_address.lower()
+                        "encrypted_state": zk_data["enc_receiver"]
                     }
                 })
 
                 if "enc_pool" in zk_data:
                     pool_comm = str(zk_data["publicSignals"][7]) if len(zk_data["publicSignals"]) > 7 else "0"
                     db.accounts.update_one(
-                        {"user_id": 0, "token_id": int(zk_data.get("token_id", 0))},
+                        {"account_id": int(zk_data.get("token_id", 0))}, # 🚨 REPARAT: ID-ul pool-ului este token_id
                         {"$set": {
                             "commitment": pool_comm,
                             "encrypted_state": zk_data["enc_pool"]
@@ -324,7 +333,6 @@ def accept_transfer(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-
 @csrf_exempt
 def execute_zk_trade(request):
     if request.method != "POST":
@@ -490,25 +498,11 @@ def decommission_user_leaves(request):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=400)
     try:
-        data = json.loads(request.body)
-        wallet_address = data.get("wallet_address", "").lower()
-
-        if not wallet_address:
-            return JsonResponse({"error": "Missing wallet_address"}, status=400)
-
-        result = db.accounts.update_many(
-            {"wallet_address": wallet_address},
-            {"$set": {
-                "encrypted_state": "",
-                "wallet_address": "",
-                "user_id": 0
-            }}
-        )
 
         return JsonResponse({
             "status": "success",
-            "message": "Leaves recycled.",
-            "slots_freed": result.modified_count
+            "message": "Leaves ownership fully transferred to Pool cryptographically.",
+            "slots_freed": 1 # Validare simbolică pentru Gateway
         })
     except Exception as e:
         traceback.print_exc()

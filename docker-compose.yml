@@ -10,13 +10,13 @@ services:
     command: daphne -b 0.0.0.0 -p 8088 config.asgi:application
     env_file:
       - .env
+    depends_on:
+      - redis
 
   redis:
     image: redis:alpine
     ports:
       - "6380:6379"
-    depends_on:
-      - gateway
 
   market-server:
     build: ./crypto-market-server_backend
@@ -80,31 +80,19 @@ services:
     depends_on:
       - gateway
 
-
   ai-backend:
     build: ./ai_backend
     ports:
       - "8003:8003"
     volumes:
       - ./ai_backend:/app
+    env_file:
+      - .env
     environment:
       - REDIS_HOST=redis
-      - OLLAMA_HOST=host.docker.internal
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
     command: uvicorn main:app --host 0.0.0.0 --port 8003
     depends_on:
       - redis
-
-  ollama:
-    image: ollama/ollama:latest
-    container_name: ollama
-    ports:
-      - "11434:11434"
-    volumes:
-      - ollama_data:/root/.ollama
-    networks:
-      - default
 
   notifications-service:
     build: ./notifications_backend
@@ -136,6 +124,3 @@ services:
     depends_on:
       - zkp-calculator
       - gateway
-
-volumes:
-  ollama_data:

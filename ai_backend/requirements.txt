@@ -5,7 +5,9 @@ pandas
 pandas-ta
 xgboost
 numpy
+ccxt
 requests
 python-dotenv
 pydantic
 scikit-learn
+google-generativeai

@@ -1,15 +1,16 @@
-import React, { useState, useContext, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform, Modal, Image, FlatList, Pressable, Alert, Linking, ActivityIndicator } from 'react-native';
+import React, { useState, useContext, useEffect, useRef } from 'react';
+import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Platform,
+  Modal, Image, FlatList, Pressable, Alert, Linking, ActivityIndicator,
+  Animated, Dimensions   
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import * as Clipboard from 'expo-clipboard';
-
+import {useProfile} from '../assets/hooks/useProfile';
 import {
     Shield,
     Calendar,
     Mail,
     User,
     LogOut,
-    Wallet,
     AlertTriangle,
     Eye,
     EyeOff,
@@ -18,437 +19,37 @@ import {
 import { Octicons } from '@expo/vector-icons';
 
 import { useNavigation } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '../components/AccountDetails';
-import * as SecureStore from "expo-secure-store";
-import { WalletService } from '../components/WalletService';
 import { useAvatars } from '../assets/hooks/useAvatars'; 
-import { ethers } from 'ethers'; 
 
 const monoFont = Platform.OS === 'ios' ? 'Courier' : 'monospace';
+
 
 export default function ProfileScreen() {
     const navigation = useNavigation();
     const { user } = useContext(AuthContext);
     const { avatars, loading: avatarsLoading } = useAvatars();
 
-    const [loading, setLoading] = useState(true);
-    const [isLoggingOut, setIsLoggingOut] = useState(false); 
-    const [liquidationStatus, setLiquidationStatus] = useState("SECURING VAULT..."); 
-    
-    const [isModalVisible, setModalVisible] = useState(false);
-    const [selectedAvatar, setSelectedAvatar] = useState(null);
-    const [savedAvatarId, setSavedAvatarId] = useState(null);
-
-    const [privateKey, setPrivateKey] = useState('');
-    const [showPrivateKey, setShowPrivateKey] = useState(false);
-    const [showPublicKey, setShowPublicKey] = useState(false);
-    const [keyTimer, setKeyTimer] = useState(0);
-
-    const [userData, setUserData] = useState({
-        name: '@loading...',
-        email: '...',
-        memberSince: '...',
-        isVerified: false,
-        walletAddress: '',
-        publicKey: ''
-    });
-
-    useEffect(() => {
-        if (savedAvatarId && avatars.length > 0) {
-            const found = avatars.find(a => a.id === savedAvatarId);
-            if (found) setSelectedAvatar(found);
-        }
-    }, [savedAvatarId, avatars]);
-
-    useEffect(() => {
-        const fetchExtraData = async () => {
-            if (!user || !user.username) {
-                setLoading(false);
-                return;
-            }
-            try {
-                const token = await SecureStore.getItemAsync('jwt_token');
-                if (!token) {
-                    setLoading(false);
-                    return;
-                }
-
-                const walletInfo = await WalletService.getOrCreateWallet();
-
-                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
-                    method: 'GET',
-                    headers: {
-                        'Authorization': `Bearer ${token}`,
-                        'Content-Type': 'application/json'
-                    }
-                });
-
-                if (response.ok) {
-                    const data = await response.json();
-                    let displayEmail = data.email || 'Email Encrypted';
-
-                    if (displayEmail.length > 50) {
-                        try {
-                            const decrypted = await WalletService.decryptL1Data(displayEmail);
-                            displayEmail = decrypted.email || decrypted;
-                        } catch (decError) {}
-                    }
-
-                    setUserData({
-                        name: data.username,
-                        email: displayEmail,
-                        memberSince: data.memberSince || 'March 2026',
-                        isVerified: data.isVerified !== undefined ? data.isVerified : true,
-                        walletAddress: data.wallet_address || '',
-                        publicKey: walletInfo.publicKey || ''
-                    });
-
-                    if (data.avatar_id) {
-                        setSavedAvatarId(data.avatar_id);
-                    }
-                }
-            } catch (error) {
-                setLoading(false);
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchExtraData();
-    }, [user]);
-
-    useEffect(() => {
-        let interval;
-        if (showPrivateKey && keyTimer > 0) {
-            interval = setInterval(() => {
-                setKeyTimer((prev) => prev - 1);
-            }, 1000);
-        } else if (showPrivateKey && keyTimer === 0) {
-            setShowPrivateKey(false);
-            setPrivateKey('');
-        }
-        return () => clearInterval(interval);
-    }, [showPrivateKey, keyTimer]);
-
-    const handlePressPublicKey = () => {
-        if (!userData.publicKey) return;
-        
-        Alert.alert(
-            "Public Key",
-            userData.publicKey,
-            [
-                { 
-                    text: "Copy", 
-                    onPress: async () => {
-                        await Clipboard.setStringAsync(userData.publicKey);
-                        Alert.alert("Success", "Public Key copied to clipboard.");
-                    } 
-                },
-                { 
-                    text: showPublicKey ? "Hide Inline" : "Show Inline", 
-                    onPress: () => setShowPublicKey(!showPublicKey) 
-                },
-                { text: "Close", style: "cancel" }
-            ]
-        );
-    };
-
-    const handleRevealPrivateKey = () => {
-        if (showPrivateKey) {
-            setShowPrivateKey(false);
-            setPrivateKey('');
-            setKeyTimer(0);
-            return;
-        }
-
-        Alert.alert(
-            "Security Warning",
-            "We are not responsible for losing your private key. If you give your key to another person, they can steal your account and money. Be cautious!",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "I Understand",
-                    style: "destructive",
-                    onPress: async () => {
-                        try {
-                            const key = await SecureStore.getItemAsync('user_private_key');
-                            if (key) {
-                                setPrivateKey(key);
-                                setShowPrivateKey(true);
-                                setKeyTimer(30);
-                            } else {
-                                Alert.alert("Error", "Private key not found on this device.");
-                            }
-                        } catch (error) {
-                            Alert.alert("Error", "Failed to retrieve private key.");
-                        }
-                    }
-                }
-            ]
-        );
-    };
-
-    const handleSendEmail = async () => {
-        const destination = "cryptowallet3125@gmail.com";
-        const subject = "Support Request - ZK Wallet";
-
-        const senderEmail = userData.email.length < 50 && userData.email !== 'Email Encrypted'
-            ? userData.email
-            : userData.name;
-
-        const body = `Hello Support Team,\n\nI am contacting you regarding my account.\n\nAccount Details:\n- Name: ${userData.name}\n- Registered Email: ${senderEmail}\n- Wallet Address: ${userData.walletAddress}\n\n[Please type your message below this line]\n----------------------------------------\n\n`;
-        const query = `subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-        const url = `mailto:${destination}?${query}`;
-
-        try {
-            const supported = await Linking.canOpenURL(url);
-            if (supported) {
-                await Linking.openURL(url);
-            } else {
-                Alert.alert("Error", "No email app found on this device. Please send an email manually to cryptowallet3125@gmail.com");
-            }
-        } catch (error) {
-            Alert.alert("Error", "Could not open the email client.");
-        }
-    };
-
-    const handleLogout = async () => {
-        try {
-            const keysToRemove = [
-                '@smart_hash_map',
-                '@wallet_ui_cache',
-                '@assets_list_cache',
-                '@last_sync_time'
-            ];
-            await AsyncStorage.multiRemove(keysToRemove);
-            await SecureStore.deleteItemAsync('jwt_token');
-
-            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-
-        } catch (e) {
-            console.log("Error at logout:", e);
-            navigation.navigate('Login');
-        }
-    };
-
-    const updateAvatarOnServer = async (avatarId) => {
-        try {
-            const token = await SecureStore.getItemAsync('jwt_token');
-            if (!token) return;
-
-            await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/update-user/`, {
-                method: 'PATCH',
-                headers: {
-                    'Authorization': `Bearer ${token}`,
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify({ avatar_id: avatarId })
-            });
-        } catch (error) {}
-    };
-
-    const handleSelectAvatar = (avatar) => {
-        setSelectedAvatar(avatar);
-        setSavedAvatarId(avatar.id);
-        setModalVisible(false);
-        updateAvatarOnServer(avatar.id);
-    };
-
-    const handleRemoveAvatar = async () => {
-        setSelectedAvatar(null);
-        setSavedAvatarId(null);
-        setModalVisible(false);
-
-        if (user?.id) {
-            const cacheKey = `user_avatar_${user.id}`;
-            try {
-                await AsyncStorage.removeItem(cacheKey);
-            } catch (e) {}
-        }
-
-        updateAvatarOnServer('');
-    };
-
-    // ==========================================
-    // DELETE ACCOUNT PROTOCOL (FIXED KEYS)
-    // ==========================================
-    const handleDeleteAccount = () => {
-        Alert.alert(
-            "Delete Account & Burn Assets",
-            "Are you sure? Due to Zero-Knowledge cryptography, any remaining funds will be permanently donated to the Liquidity Pool and your account leaves will be decommissioned.",
-            [
-                { text: "Cancel", style: "cancel" },
-                {
-                    text: "Liquidate & Delete",
-                    style: "destructive",
-                    onPress: async () => {
-                        setIsLoggingOut(true); 
-                        console.log("\n[DELETE-PROTOCOL] >>> STARTING LIQUIDATION <<<");
-
-                        try {
-                            const token = await SecureStore.getItemAsync('jwt_token');
-                            const privKeyHex = await SecureStore.getItemAsync('user_private_key');
-                            const wallet = new ethers.Wallet(privKeyHex);
-
-                            const cleanEnclaveKey = process.env.EXPO_PUBLIC_ENCLAVE_PUB_KEY?.replace(/^0x/, '');
-                            const cleanPoolKey = process.env.EXPO_PUBLIC_POOL_PUBLIC_KEY?.replace(/^0x/, '');
-                            
-                            setLiquidationStatus("SCANNING VAULT BALANCES...");
-                            const rawCache = await AsyncStorage.getItem('@wallet_ui_cache');
-                            
-                            if (!rawCache) throw new Error("No assets found in cache to liquidate.");
-                            
-                            const { cachedAll } = JSON.parse(rawCache);
-                            const assetsToLiquidate = cachedAll.filter(a => a.balance > 0);
-                            
-                            console.log(`[DELETE-PROTOCOL] Found ${assetsToLiquidate.length} assets with balance.`);
-
-                            for (let i = 0; i < assetsToLiquidate.length; i++) {
-                                const asset = assetsToLiquidate[i];
-                                console.log(`\n[STEP 1] Liquidating ${asset.symbol}...`);
-                                setLiquidationStatus(`DONATING ${asset.symbol} TO POOL...`);
-                                
-                                // --- FETCH POOL ---
-                                console.log(`[STEP 1.1] Fetching pool status for token ${asset.token_id}...`);
-                                const poolRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/pool-status/?token_id=${asset.token_id}`);
-                                const poolData = await poolRes.json();
-                                
-                                let poolBalance = "0";
-                                let poolSalt = "0";
-                                let poolNonce = "0";
-
-                                if (poolData.status === "success" && poolData.encrypted_state) {
-                                    console.log("[STEP 1.2] Decrypting pool state on client...");
-                                    const decPool = await WalletService.decryptPoolState(poolData.encrypted_state);
-                                    if (decPool) {
-                                        poolBalance = decPool.balance || "0";
-                                        poolSalt = decPool.salt || "0";
-                                        poolNonce = (decPool.nonce || 0).toString();
-                                        console.log(`[STEP 1.2] SUCCESS: Pool Balance: ${poolBalance}`);
-                                    }
-                                }
-
-                                // --- PREPARE SECRETS ---
-                                const enclaveSecrets = {
-                                    tokenId: asset.token_id.toString(),
-                                    amount: asset.raw_balance, 
-                                    fee: "0", 
-                                    senderBalance: asset.raw_balance,
-                                    senderSalt: asset.salt || "0",
-                                    senderNonce: (asset.nonce || 0).toString(),
-                                    receiverBalance: poolBalance,    
-                                    receiverSalt: poolSalt,          
-                                    receiverNonce: poolNonce         
-                                };
-
-                                console.log("[STEP 1.3] Encrypting secrets for Enclave...");
-                                const encryptedPayload = await WalletService.encryptDataForAddress(
-                                    JSON.stringify(enclaveSecrets),
-                                    cleanEnclaveKey 
-                                );
-
-                                // --- GENERATE PROOF ---
-                                console.log("[STEP 1.4] Requesting ZK Proof from FastAPI...");
-                                const proofRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/generate-proof/`, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Authorization': `Bearer ${token}`,
-                                        'Content-Type': 'application/json'
-                                    },
-                                    body: JSON.stringify({
-                                        encrypted_payload: encryptedPayload,
-                                        s_idx: asset.account_id,
-                                        r_idx: asset.token_id 
-                                    })
-                                });
-
-                                const proofData = await proofRes.json();
-                                console.log("[STEP 1.4] Received proofData response:", JSON.stringify(proofData).substring(0, 200) + "...");
-
-                                if (proofData.status !== "success" || !proofData.proof) {
-                                    console.error("[CRITICAL] Proof generation failed!", proofData);
-                                    throw new Error(`ZK Proof failed for ${asset.symbol}: ${proofData.details || 'No data'}`);
-                                }
-                                console.log("[STEP 1.5] Encrypting final states for blockchain...");
-                                const newSenderState = { 
-                                    balance: "0", 
-                                    salt: asset.salt || "0", 
-                                    nonce: parseInt(asset.nonce || 0) + 1 
-                                };
-                                const encSender = await WalletService.encryptDataForAddress(JSON.stringify(newSenderState), cleanPoolKey);
-
-                                const newPoolBalance = (BigInt(poolBalance) + BigInt(asset.raw_balance)).toString();
-                                const newPoolState = { balance: newPoolBalance, salt: poolSalt, nonce: parseInt(poolNonce) + 1 };
-                                const encReceiver = await WalletService.encryptDataForAddress(JSON.stringify(newPoolState), cleanPoolKey);
-
-                                // --- SUBMIT TO BRIDGE ---
-                                console.log("[STEP 1.6] Submitting trade to Bridge/Blockchain...");
-                                const timestamp = Date.now();
-                                const message = `liquidate:${asset.account_id}:${timestamp}`;
-                                const signature = await wallet.signMessage(message);
-
-                                const tradeRes = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/trade/`, {
-                                    method: 'POST',
-                                    headers: {
-                                        'Authorization': `Bearer ${token}`,
-                                        'Content-Type': 'application/json'
-                                    },
-                                    body: JSON.stringify({
-                                        action: "liquidate",
-                                        signed_message: message,
-                                        signature: signature,
-                                        wallet_address: wallet.address,
-                                        data: {
-                                            s_id: asset.account_id,
-                                            r_id: asset.token_id,
-                                            proof: proofData.proof,
-                                            publicSignals: proofData.publicSignals,
-                                            enc_sender: encSender,
-                                            enc_receiver: encReceiver,
-                                            enc_pool: encReceiver 
-                                        }
-                                    })
-                                });
-
-                                const tradeResult = await tradeRes.json();
-                                if (!tradeRes.ok) {
-                                    console.error("[CRITICAL] Bridge submission failed:", tradeResult);
-                                    throw new Error(`Blockchain execution failed: ${tradeResult.message || 'Unknown'}`);
-                                }
-                                console.log(`[SUCCESS] ${asset.symbol} liquidated on-chain.`);
-                            }
-
-                            // --- IDENTITY WIPE ---
-                            console.log("\n[STEP 2] Wiping identity from Gateway...");
-                            setLiquidationStatus("WIPING NETWORK IDENTITY...");
-                            const deleteResponse = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/delete-account/`, {
-                                method: 'DELETE',
-                                headers: { 'Authorization': `Bearer ${token}` }
-                            });
-
-                            if (!deleteResponse.ok) throw new Error("Failed to decommission account on the network.");
-
-                            console.log("[STEP 3] Shredding local storage...");
-                            setLiquidationStatus("SHREDDING PRIVATE KEYS...");
-                            await AsyncStorage.clear();
-                            await SecureStore.deleteItemAsync('jwt_token');
-                            await SecureStore.deleteItemAsync('user_private_key'); 
-
-                            console.log("[COMPLETED] Account fully purged.");
-                            setIsLoggingOut(false);
-                            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-
-                        } catch (e) {
-                            console.error("\n[PROTOCOL-ERROR] 💥 CRASH DURING DECOMMISSION:", e.message);
-                            Alert.alert("Decommission Error", e.message);
-                            setIsLoggingOut(false);
-                        }
-                    }
-                }
-            ]
-        );
-    };
+    const {
+        isLoggingOut,
+        liquidationStatus,
+        isModalVisible,
+        setModalVisible,
+        selectedAvatar,
+        privateKey,
+        showPrivateKey,
+        showPublicKey,
+        setShowPublicKey,
+        keyTimer,
+        userData,
+        handlePressPublicKey,
+        handleRevealPrivateKey,
+        handleSendEmail,
+        handleLogout,
+        handleSelectAvatar,
+        handleRemoveAvatar,
+        handleDeleteAccount
+    } = useProfile(user, avatars, navigation);
 
     return (
         <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>

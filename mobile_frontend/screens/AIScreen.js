@@ -1,17 +1,28 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, DeviceEventEmitter, Animated, Alert, Dimensions, TouchableWithoutFeedback, PanResponder } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, DeviceEventEmitter, Animated, Alert, Dimensions, TouchableWithoutFeedback, PanResponder, Image } from 'react-native';
 import { Send, X } from 'lucide-react-native'; 
-import { MessageBubble, TypingDots } from '../components/AIChatComponents'; 
+import { MessageBubble, TypingDots, RobotMascot } from '../components/AIChatComponents'; 
 import { BottomNav } from '../components/BottomNav';
 import AsyncStorage from '@react-native-async-storage/async-storage'; 
 import { useLivePrices } from '../assets/hooks/useLivePrices';
+import * as SecureStore from 'expo-secure-store';
 
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 const GATEWAY_URL = 'http://100.126.72.9:8088/api/gateway/vola/chat/'; 
 
+// Traducerea intervalelor: Afișaj curat pentru utilizator -> Valori pe înțelesul XGBoost
+const horizonOptions = [
+  { label: '24H', value: '1d' },
+  { label: 'A Week', value: '7d' },
+  { label: 'A Month', value: '30d' },
+  { label: '3 Months', value: '180d' },
+  { label: 'One Year', value: '365d' },
+  { label: '3 Years', value: '1095d' } 
+];
+
 export default function AIScreen({root}) {
-  const initialGreeting = { id: '0', role: 'assistant', content: "Hey there, I am VOLA, your crypto analyst. Ask me anything." };
+  const initialGreeting = { id: '0', role: 'assistant', content: "Hey there, I am VOLA, your quantitative crypto analyst. Ask me anything." };
   const [messages, setMessages] = useState([initialGreeting]);
   const [input, setInput] = useState('');
   const [isTypingResponse, setIsTypingResponse] = useState(false);
@@ -22,13 +33,21 @@ export default function AIScreen({root}) {
   const sheetOffset = useRef(SCREEN_HEIGHT);
 
   const [settingsVisible, setSettingsVisible] = useState(false);
-  const [horizon, setHorizon] = useState('Mid Term');
+  
+  // MATCHED TO BACKEND EXPECTATIONS
+  const [horizon, setHorizon] = useState('30d');
   const [risk, setRisk] = useState('Balanced');
+  const [usePersonalizedInfo, setUsePersonalizedInfo] = useState(false); 
   
   const [availableAssets, setAvailableAssets] = useState(['BTC']); 
   const [asset, setAsset] = useState('BTC'); 
 
+  // Single Source of Truth: Totul vine din hook-ul tău live!
   const livePrices = useLivePrices('all');
+
+  const mascotState = isTypingResponse 
+    ? 'thinking' 
+    : (input.trim().length > 0 ? 'typing' : 'idle');
 
   useEffect(() => {
     const activeSymbols = Object.values(livePrices).map(coin => coin.symbol);
@@ -134,14 +153,12 @@ export default function AIScreen({root}) {
     );
   };
 
-  
   const sendMessage = async () => {
     const trimmed = input.trim();
     if (!trimmed || isTypingResponse) return;
     
     const selectedCoinInfo = Object.values(livePrices).find(c => c.symbol === asset);
     const actualAssetId = selectedCoinInfo ? selectedCoinInfo.id : asset.toLowerCase();
-    // -------------------
 
     const userMessage = { id: Date.now().toString(), role: 'user', content: trimmed };
     setMessages(prev => [...prev, userMessage]);
@@ -149,13 +166,13 @@ export default function AIScreen({root}) {
     setIsTypingResponse(true); 
     
     try {
-      const token = await AsyncStorage.getItem('access'); 
+      const token = await SecureStore.getItemAsync('jwt_token'); 
 
       const requestHeaders = {
         'Content-Type': 'application/json'
       };
 
-      if (token && token !== 'null') {
+      if (token) {
         requestHeaders['Authorization'] = `Bearer ${token}`;
       }
 
@@ -166,7 +183,8 @@ export default function AIScreen({root}) {
           message: trimmed,
           horizon: horizon,
           risk: risk,
-          asset: actualAssetId // <-- AICI TRIMITEM 'bitcoin' ÎN LOC DE 'BTC'
+          asset: actualAssetId,
+          usePersonalizedInfo: usePersonalizedInfo 
         })
       });
 
@@ -217,17 +235,57 @@ export default function AIScreen({root}) {
         overScrollMode="never"
         contentContainerStyle={styles.optionsContainer}
       >
-        {options.map((option) => {
-          const isSelected = selectedValue === option;
+        {options.map((opt) => {
+          const isObject = typeof opt === 'object';
+          const label = isObject ? opt.label : opt;
+          const val = isObject ? opt.value : opt;
+          const isSelected = selectedValue === val;
           return (
             <TouchableOpacity
-              key={option}
+              key={val}
               style={[styles.optionButton, isSelected && styles.optionButtonSelected]}
-              onPress={() => onSelect(option)}
+              onPress={() => onSelect(val)}
               activeOpacity={0.7}
             >
               <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                {option}
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </ScrollView>
+    </View>
+  );
+
+  // Randare complet dinamică a listei de monede folosind useLivePrices
+  const renderAssetSelectionRow = (title, options, selectedValue, onSelect) => (
+    <View style={styles.settingsRow}>
+      <Text style={styles.settingsLabel}>{title}</Text>
+      <ScrollView 
+        horizontal 
+        showsHorizontalScrollIndicator={false} 
+        bounces={false}
+        overScrollMode="never"
+        contentContainerStyle={styles.optionsContainer}
+      >
+        {options.map((option) => {
+          const isSelected = selectedValue === option;
+          
+          // Căutăm datele venite din backend prin WebSocket stream
+          const liveCoin = Object.values(livePrices).find(c => c.symbol === option);
+          const coinName = liveCoin ? liveCoin.name : option;
+          const coinLogo = liveCoin ? liveCoin.image : `https://public.binanceapi.com/static/images/common/web-lite/crypto/${option.toLowerCase()}.png`;
+
+          return (
+            <TouchableOpacity
+              key={option}
+              style={[styles.optionAssetButton, isSelected && styles.optionButtonSelected]}
+              onPress={() => onSelect(option)}
+              activeOpacity={0.7}
+            >
+              <Image source={{ uri: coinLogo }} style={styles.assetIcon} />
+              <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
+                {coinName}
               </Text>
             </TouchableOpacity>
           );
@@ -241,16 +299,18 @@ export default function AIScreen({root}) {
       <KeyboardAvoidingView 
         style={styles.container} 
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? -100 : 0}
+        keyboardVerticalOffset={Platform.OS === 'ios' ? -60 : 0}
       >
         <View style={styles.header}>
-          <TouchableOpacity 
-            style={styles.clearButton} 
-            onPress={clearChat}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.clearButtonText}>CLEAR</Text>
-          </TouchableOpacity>
+          <View style={styles.leftControls}>
+            <TouchableOpacity 
+              style={styles.prefsButton} 
+              onPress={() => toggleSettings(true)}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.prefsButtonText}>PREFERENCES</Text>
+            </TouchableOpacity>
+          </View>
 
           <View style={styles.headerTextContainer}>
             <Text style={styles.headerTitle}>AI Assistant </Text>
@@ -259,6 +319,12 @@ export default function AIScreen({root}) {
         </View>
 
         <View style={styles.messagesContainer}>
+          <View style={{ alignItems: 'center', paddingTop: 0, paddingBottom: 10, transform: [{ scale: 0.8 }] }}>
+            <RobotMascot state={mascotState} />
+          </View>
+
+          <View style={styles.mascotDivider} />
+
           <ScrollView 
             ref={scrollViewRef}
             onScroll={handleScroll}
@@ -304,10 +370,13 @@ export default function AIScreen({root}) {
               </TouchableOpacity>
             </View>
           </View>
-          <TouchableOpacity onPress={() => toggleSettings(true)} activeOpacity={0.7}>
-            <Text style={styles.footerSettings}>
-              • ACCESS PERSONAL PREFERENCES •
-            </Text>
+          
+          <TouchableOpacity 
+            onPress={clearChat} 
+            activeOpacity={0.7} 
+            style={styles.clearConversationTouch}
+          >
+            <Text style={styles.clearConversationText}>Clear Chat</Text>
           </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
@@ -344,24 +413,35 @@ export default function AIScreen({root}) {
           contentContainerStyle={styles.settingsScrollContent}
         >
           {renderSelectionRow(
-            'INVESTMENT HORIZON', 
-            ['Short', 'Mid Term', 'Long Term'], 
-            horizon, 
-            setHorizon
+            'QUANTITATIVE MODEL', 
+            ['Enabled', 'Disabled'], 
+            usePersonalizedInfo ? 'Enabled' : 'Disabled', 
+            (val) => setUsePersonalizedInfo(val === 'Enabled')
           )}
 
-          {renderSelectionRow(
-            'RISK TOLERANCE', 
-            ['Conservative', 'Balanced', 'Aggressive'], 
-            risk, 
-            setRisk
-          )}
+          {usePersonalizedInfo && (
+            <>
+              {renderSelectionRow(
+                'INVESTMENT HORIZON', 
+                horizonOptions, 
+                horizon, 
+                setHorizon
+              )}
 
-          {renderSelectionRow(
-            'TARGET ASSETS', 
-            availableAssets, 
-            asset, 
-            setAsset
+              {renderSelectionRow(
+                'RISK TOLERANCE', 
+                ['Conservative', 'Balanced', 'Aggressive'], 
+                risk, 
+                setRisk
+              )}
+
+              {renderAssetSelectionRow(
+                'TARGET ASSETS', 
+                availableAssets, 
+                asset, 
+                setAsset
+              )}
+            </>
           )}
         </ScrollView>
       </Animated.View>
@@ -389,7 +469,12 @@ const styles = StyleSheet.create({
     zIndex: 20,
     backgroundColor: '#0f1729',
   },
-  clearButton: {
+  leftControls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  prefsButton: {
     paddingHorizontal: 12,
     paddingVertical: 6,
     borderRadius: 12,
@@ -397,7 +482,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(212, 255, 0, 0.15)',
   },
-  clearButtonText: {
+  prefsButtonText: {
     color: '#d4ff00',
     fontSize: 10,
     fontWeight: '700',
@@ -421,9 +506,15 @@ const styles = StyleSheet.create({
   messagesContainer: {
     flex: 1,
   },
+  mascotDivider: {
+    height: 1,
+    backgroundColor: '#d4ff00',
+    opacity: 0.25,                  
+    marginHorizontal: 24,           
+  },
   scrollContent: {
     paddingHorizontal: 20,
-    paddingBottom: 140,
+    paddingBottom: 20, 
     paddingTop: 10, 
   },
   messageGroup: {
@@ -437,7 +528,7 @@ const styles = StyleSheet.create({
   },
   inputArea: {
     paddingHorizontal: 20,
-    paddingBottom: Platform.OS === 'ios' ? 90 : 80,
+    paddingBottom: Platform.OS === 'ios' ? 40 : 30, 
     backgroundColor: '#0f1729',
     zIndex: 20,
   },
@@ -473,14 +564,14 @@ const styles = StyleSheet.create({
   sendButtonDisabled: {
     opacity: 0.3,
   },
-  footerSettings: {
-    textAlign: 'center',
-    color: '#d4ff0085',
-    fontSize: 9,
-    paddingTop: 20,
-    marginBottom: -20,
-    letterSpacing: 1,
-    textTransform: 'uppercase',
+  clearConversationTouch: {
+    paddingTop: 12,
+    alignItems: 'center',
+  },
+  clearConversationText: {
+    color: '#d4ff00', 
+    fontSize: 11,
+    letterSpacing: 1.4,
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
@@ -559,6 +650,23 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(255, 255, 255, 0.08)',
     backgroundColor: '#1e293b',
     marginRight: 10,
+  },
+  optionAssetButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.08)',
+    backgroundColor: '#1e293b',
+    marginRight: 10,
+  },
+  assetIcon: {
+    width: 20,
+    height: 20,
+    marginRight: 8,
+    borderRadius: 10,
   },
   optionButtonSelected: {
     backgroundColor: '#d4ff00',

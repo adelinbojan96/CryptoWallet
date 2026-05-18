@@ -69,7 +69,15 @@ export default function AllAssetsScreen({ route }) {
         <View style={styles.container}>
             <SafeAreaView edges={['top']} style={styles.safeArea}>
                 <View style={styles.header}>
-                    <TouchableOpacity onPress={() => navigation.goBack()}>
+                    <TouchableOpacity 
+                        onPress={() => {
+                            if (navigation.canGoBack()) {
+                                navigation.goBack();
+                            } else {
+                                navigation.navigate('HomeDashboard');
+                            }
+                        }}
+                    >
                         <ArrowLeft color="white" size={24} />
                     </TouchableOpacity>
                     <Text style={styles.headerTitle}>My Assets</Text>
