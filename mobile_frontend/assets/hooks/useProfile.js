@@ -269,7 +269,6 @@ export const useProfile = (user, avatars, navigation) => {
                             
                             setLiquidationStatus("SCANNING VAULT BALANCES...");
                             
-                            // 🚨 REPARAT 1: Citim Harta Brută L1, ca să prindem inclusiv sloturile cu 0 bani.
                             const rawSmartCache = await AsyncStorage.getItem('@smart_hash_map');
                             if (!rawSmartCache) throw new Error("No secure vault data found.");
                             

@@ -155,7 +155,6 @@ export function AccountHeader({
             });
 
             if (response.ok) {
-                // Update local notification state to reflect it was accepted
                 DeviceEventEmitter.emit('CONTACT_ACCEPTED', selectedContactRequest.id);
             }
         } catch (e) {
@@ -302,7 +301,7 @@ const styles = StyleSheet.create({
     searchInput: {
         flex: 1,
         color: 'white',
-        fontSize: 14,
+        fontSize: Platform.select({ ios: 14, android: 10 }),
         paddingHorizontal: 8,
         height: '100%',
     },

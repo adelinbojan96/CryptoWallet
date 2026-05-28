@@ -1,5 +1,5 @@
 import secrets
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import os
 import json
 import subprocess
@@ -17,16 +17,31 @@ import redis.exceptions
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from pymongo import MongoClient
+from pymongo.errors import OperationFailure
 from dotenv import load_dotenv
 from web3 import Web3
 from decimal import Decimal
 from coincurve import PrivateKey as CCPrivateKey
 from eth_account.messages import encode_defunct
+from .tasks import process_zk_trade_task
 
 load_dotenv()
 
 client = MongoClient(os.environ.get("MONGO_URI"))
 db = client["CryptoWalletDB"]
+
+try:
+    db.pending_transactions.drop_index("timestamp_1")
+except Exception:
+    pass
+try:
+    db.pending_transactions.create_index(
+        [("expires_at", 1)],
+        expireAfterSeconds=0
+    )
+    print("[INIT] TTL index on expires_at created.")
+except OperationFailure as e:
+    print(f"[INIT WARNING] Could not create TTL index: {e}")
 
 # signals from zkp
 NEW_ROOT_IDX = 0
@@ -121,34 +136,6 @@ def get_merkle_proof(leaves, index):
         idx //= 2
     return proof, indices
 
-def submit_client_proof_to_blockchain(proof, pub_signals, enc_sender, enc_receiver):
-    pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
-    pB = [[int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])], [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]]
-    pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
-
-    pub_sigs = [int(x) for x in pub_signals]
-
-    enc_s_bytes = bytes.fromhex(enc_sender.replace('0x', ''))
-    enc_r_bytes = bytes.fromhex(enc_receiver.replace('0x', ''))
-
-    tx = exchange_contract.functions.executePrivateTrade(
-        pA, pB, pC, pub_sigs, enc_s_bytes, enc_r_bytes
-    ).build_transaction({
-        "chainId": w3.eth.chain_id,
-        "gasPrice": w3.eth.gas_price,
-        "gas": 3000000,
-        "from": my_address,
-        "nonce": w3.eth.get_transaction_count(my_address)
-    })
-
-    signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
-    tx_receipt = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
-
-    receipt = w3.eth.wait_for_transaction_receipt(tx_receipt)
-    if receipt.status == 0:
-        raise Exception("Transaction execution failed on-chain (Revert)")
-
-    return tx_receipt.hex()
 
 @csrf_exempt
 def get_pool_status(request):
@@ -209,7 +196,7 @@ def get_pool_status(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
-    
+
 @csrf_exempt
 def initiate_transfer(request):
     if request.method != "POST":
@@ -244,7 +231,6 @@ def initiate_transfer(request):
 
         pending_id = str(uuid.uuid4())
 
-        # Pachetul se duce inapoi catre Gateway
         return JsonResponse({"status": "success", "pending_id": pending_id})
 
     except Exception as e:
@@ -259,6 +245,9 @@ def accept_transfer(request):
         body = json.loads(request.body)
         zk_data = body.get("data", body)
         r_id = int(zk_data["receiver_account_id"])
+        s_id = int(zk_data["sender_account_id"])
+
+        pending_id = body.get("pending_id", str(uuid.uuid4()))
 
         signed_message = body.get("signed_message")
         user_signature = body.get("signature")
@@ -296,36 +285,23 @@ def accept_transfer(request):
                 if root_doc.get("root") != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
                     return JsonResponse({"status": "error", "message": "Transaction declined: Root has changed. Regenerate proof!"}, status=400)
 
-                tx_hash = submit_client_proof_to_blockchain(
-                    zk_data["proof"],
-                    zk_data["publicSignals"],
-                    zk_data["enc_sender"],
-                    zk_data["enc_receiver"]
+                db.pending_transactions.update_one(
+                    {"pending_id": pending_id},
+                    {"$set": {"status": "processing", "timestamp": datetime.now(timezone.utc), "expires_at": datetime.now(timezone.utc) + timedelta(hours=24)}},
+                    upsert=True
                 )
 
-                db.accounts.update_one({"account_id": int(zk_data["sender_account_id"])}, {"$set": {"commitment": str(zk_data["publicSignals"][S_COMM_IDX]), "encrypted_state": zk_data["enc_sender"]}})
-                db.accounts.update_one({"account_id": r_id}, {
-                    "$set": {
-                        "commitment": str(zk_data["publicSignals"][R_COMM_IDX]),
-                        "encrypted_state": zk_data["enc_receiver"]
-                    }
-                })
+                print(f"[GATEWAY] Dispatching P2P Accept to Celery... Pending ID: {pending_id}")
 
-                if "enc_pool" in zk_data:
-                    pool_comm = str(zk_data["publicSignals"][7]) if len(zk_data["publicSignals"]) > 7 else "0"
-                    db.accounts.update_one(
-                        {"account_id": int(zk_data.get("token_id", 0))}, # 🚨 REPARAT: ID-ul pool-ului este token_id
-                        {"$set": {
-                            "commitment": pool_comm,
-                            "encrypted_state": zk_data["enc_pool"]
-                        }}
-                    )
-
-                db.merkle_tree.update_one({}, {"$set": {"root": str(zk_data["publicSignals"][NEW_ROOT_IDX])}})
+                process_zk_trade_task.delay(zk_data, pending_id, s_id, r_id)
 
                 r.setex(f"used_sig:{user_signature}", 120, "1")
 
-                return JsonResponse({"status": "success", "tx_hash": tx_hash})
+                return JsonResponse({
+                    "status": "processing",
+                    "pending_id": pending_id,
+                    "message": "P2P acceptance queued for blockchain execution."
+                })
 
         except redis.exceptions.LockError:
             return JsonResponse({"status": "error", "message": "Network is busy. Please try again in a few seconds."}, status=503)
@@ -333,6 +309,7 @@ def accept_transfer(request):
     except Exception as e:
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
 @csrf_exempt
 def execute_zk_trade(request):
     if request.method != "POST":
@@ -342,8 +319,9 @@ def execute_zk_trade(request):
         zk_data = body.get("data", body)
         s_id = int(zk_data["s_id"])
         r_id = int(zk_data["r_id"])
+        pending_id = body.get("pending_id", str(uuid.uuid4()))
 
-        print(f"\n[GATEWAY-DEBUG] 🟢 INITIATING TRADE: Sender {s_id} -> Receiver {r_id}", flush=True)
+        print(f"\n[GATEWAY-DEBUG] INITIATING TRADE: Sender {s_id} -> Receiver {r_id} | Pending ID: {pending_id}", flush=True)
 
         signed_message = body.get("signed_message")
         user_signature = body.get("signature")
@@ -353,66 +331,68 @@ def execute_zk_trade(request):
         recovered_address = w3.eth.account.recover_message(message_hash, signature=user_signature)
 
         if recovered_address.lower() != claimed_address.lower():
-            print(f"[GATEWAY-DEBUG] ❌ Invalid signature!", flush=True)
+            print(f"[GATEWAY-DEBUG] Invalid signature!", flush=True)
             return JsonResponse({"status": "error", "message": "Invalid signature!"}, status=403)
 
         try:
             with r.lock("zk_global_tx_lock", timeout=30, blocking_timeout=15):
 
                 if r.exists(f"used_sig:{user_signature}"):
-                    print(f"[GATEWAY-DEBUG] ❌ Signature already used!", flush=True)
                     return JsonResponse({"status": "error", "message": "Transaction already processed!"}, status=403)
 
                 msg_timestamp = int(signed_message.split(':')[-1])
                 server_time = int(time.time() * 1000) - TIMEZONE_OFFSET_MS
-                diff = abs(server_time - msg_timestamp)
-
-                if diff > 180000:
-                    print(f"[GATEWAY-DEBUG] ❌ Signature expired!", flush=True)
+                if abs(server_time - msg_timestamp) > 180000:
                     return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
 
                 root_doc = db.merkle_tree.find_one()
                 db_root = str(root_doc.get("root"))
                 proof_old_root = str(zk_data["publicSignals"][OLD_ROOT_IDX])
 
-                print(f"[GATEWAY-DEBUG] 🔍 Checking Roots:", flush=True)
-                print(f"[GATEWAY-DEBUG]    DB Root:    {db_root}", flush=True)
-                print(f"[GATEWAY-DEBUG]    Proof Root: {proof_old_root}", flush=True)
-                print(f"[GATEWAY-DEBUG]    Nullifier:  {zk_data['publicSignals'][NULLIFIER_IDX]}", flush=True)
-
                 if db_root != proof_old_root:
-                    print(f"[GATEWAY-DEBUG] ❌ ROOT MISMATCH (Mongo vs Proof)! Aborting before blockchain.", flush=True)
                     return JsonResponse({"status": "error", "message": "Root has changed. Regenerate proof!"}, status=400)
 
-                print(f"[GATEWAY-DEBUG] 🚀 Sending to Blockchain...", flush=True)
+                db.pending_transactions.update_one(
+                    {"pending_id": pending_id},
+                    {"$set": {"status": "processing", "timestamp": datetime.now(timezone.utc), "expires_at": datetime.now(timezone.utc) + timedelta(hours=24)}},
+                    upsert=True
+                )
 
-                tx_hash = submit_client_proof_to_blockchain(zk_data["proof"], zk_data["publicSignals"], zk_data["enc_sender"], zk_data["enc_receiver"])
+                print(f"[GATEWAY-DEBUG] 🚀 Dispatching to Celery Background Worker...", flush=True)
 
-                print(f"[GATEWAY-DEBUG] ✅ Blockchain Success! TX: {tx_hash}", flush=True)
-
-                print(f"[GATEWAY-DEBUG] 💾 Updating MongoDB...", flush=True)
-                db.accounts.update_one({"account_id": s_id}, {"$set": {"commitment": str(zk_data["publicSignals"][S_COMM_IDX]), "encrypted_state": zk_data["enc_sender"]}})
-                db.accounts.update_one({"account_id": r_id}, {"$set": {"commitment": str(zk_data["publicSignals"][R_COMM_IDX]), "encrypted_state": zk_data["enc_receiver"]}})
-                db.merkle_tree.update_one({}, {"$set": {"root": str(zk_data["publicSignals"][NEW_ROOT_IDX])}})
-                print(f"[GATEWAY-DEBUG] ✅ MongoDB Updated! New Root: {zk_data['publicSignals'][NEW_ROOT_IDX]}", flush=True)
+                process_zk_trade_task.delay(zk_data, pending_id, s_id, r_id)
 
                 r.setex(f"used_sig:{user_signature}", 120, "1")
 
-                return JsonResponse({"status": "success", "tx_hash": tx_hash, "new_root": str(zk_data["publicSignals"][NEW_ROOT_IDX])})
+                return JsonResponse({
+                    "status": "processing",
+                    "pending_id": pending_id,
+                    "message": "Transaction queued for blockchain mining."
+                })
 
         except redis.exceptions.LockError:
-            print(f"[GATEWAY-DEBUG] ❌ Redis Lock Error (Busy)", flush=True)
             return JsonResponse({"status": "error", "message": "Network is busy. Please try again."}, status=503)
-
-        except Exception as b_err:
-            # Prindem eroarea de la Blockchain AICI
-            print(f"[GATEWAY-DEBUG] ❌ BLOCKCHAIN/EXECUTION ERROR: {str(b_err)}", flush=True)
-            raise b_err
 
     except Exception as e:
         print(f"[GATEWAY-DEBUG] 💥 CRITICAL ERROR: {str(e)}", flush=True)
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
+
+@csrf_exempt
+def check_tx_status(request, pending_id):
+
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=400)
+
+    tx = db.pending_transactions.find_one({"pending_id": pending_id})
+    if not tx:
+        return JsonResponse({"status": "error", "message": "Transaction not found or already deleted."}, status=404)
+
+    return JsonResponse({
+        "status": tx.get("status"),
+        "tx_hash": tx.get("tx_hash", None),
+        "error": tx.get("error", None)
+    })
 
 @csrf_exempt
 def get_merkle_leaves(request):
@@ -498,12 +478,48 @@ def decommission_user_leaves(request):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=400)
     try:
-
         return JsonResponse({
             "status": "success",
             "message": "Leaves ownership fully transferred to Pool cryptographically.",
-            "slots_freed": 1 # Validare simbolică pentru Gateway
+            "slots_freed": 1
         })
     except Exception as e:
         traceback.print_exc()
+        return JsonResponse({"error": str(e)}, status=500)
+
+
+@csrf_exempt
+def debug_root_status(request):
+    """Returns the on-chain root vs the MongoDB root so you can diagnose divergence."""
+    if request.method != "GET":
+        return JsonResponse({"error": "GET required"}, status=400)
+    try:
+        on_chain_root = exchange_contract.functions.stateRoot().call()
+        mongo_root_doc = db.merkle_tree.find_one()
+        mongo_root = mongo_root_doc.get("root") if mongo_root_doc else None
+        match = str(on_chain_root) == str(mongo_root)
+        return JsonResponse({
+            "on_chain_root": str(on_chain_root),
+            "mongo_root": str(mongo_root),
+            "in_sync": match,
+        })
+    except Exception as e:
+        return JsonResponse({"error": str(e)}, status=500)
+
+
+@csrf_exempt
+def resync_root_from_chain(request):
+    """Overwrites MongoDB's stored root with whatever the contract currently has.
+    Call this after a Ganache reset + contract re-initialization."""
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=400)
+    try:
+        on_chain_root = exchange_contract.functions.stateRoot().call()
+        db.merkle_tree.update_one({}, {"$set": {"root": str(on_chain_root)}}, upsert=True)
+        return JsonResponse({
+            "status": "success",
+            "new_root": str(on_chain_root),
+            "message": "MongoDB root updated to match on-chain state.",
+        })
+    except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)

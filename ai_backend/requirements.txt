@@ -10,4 +10,4 @@ requests
 python-dotenv
 pydantic
 scikit-learn
-google-generativeai
+ollama

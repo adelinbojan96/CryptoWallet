@@ -13,6 +13,9 @@ from zk_bridge.views import (
     get_pool_status,
     sync_accounts,
     decommission_user_leaves,
+    check_tx_status,
+    debug_root_status,
+    resync_root_from_chain,
 )
 
 urlpatterns = [
@@ -26,6 +29,9 @@ urlpatterns = [
     path('api/pool-status/', get_pool_status),
     path('api/sync-accounts/', sync_accounts),
     path('api/decommission/', decommission_user_leaves, name='decommission_leaves'),
+    path('api/check-tx-status/<str:pending_id>/', check_tx_status, name='check_tx_status'),
+    path('api/debug/root-status/', debug_root_status, name='debug_root_status'),
+    path('api/debug/resync-root/', resync_root_from_chain, name='resync_root'),
 ]
 
 if settings.STATICFILES_DIRS:

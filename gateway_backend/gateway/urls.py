@@ -4,7 +4,6 @@ from .views import (
     RegisterView,
     VerifyEmailView,
     CheckVerificationStatusView,
-    GoogleAuthView,
     ZkTradeProxyView,
     UserMetadataView,
     UpdateUserView,
@@ -24,6 +23,7 @@ from .views import (
     ZkGenerateProofProxyView,
     DeleteAccountView,
     DeleteContactView,
+    CheckTxStatusProxyView,
 )
 
 urlpatterns = [
@@ -32,7 +32,7 @@ urlpatterns = [
     path('register/', RegisterView.as_view()),
     path('verify-email/<str:token>/', VerifyEmailView.as_view(), name='verify_email'),
     path('check-status/', CheckVerificationStatusView.as_view(), name='check_status'),
-    path('google-auth/', GoogleAuthView.as_view()),
+    path('check-tx-status/<str:pending_id>/', CheckTxStatusProxyView.as_view(), name='check_tx_status_proxy'),
     # trading
     path('trade/initiate/', ZkInitiateProxyView.as_view(), name='initiate_proxy'),
     path('trade/accept/', ZkAcceptProxyView.as_view(), name='accept_proxy'),

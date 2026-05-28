@@ -33,7 +33,6 @@ with open("ZkPrivacyExchange_abi.json", "r") as f:
     exchange_abi = json.load(f)
 exchange_contract = w3.eth.contract(address=contract_address, abi=exchange_abi)
 
-# --- ROBUST HASH DAEMON ---
 hash_proc = None
 
 def get_hash_proc():

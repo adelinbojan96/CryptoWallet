@@ -18,7 +18,6 @@ import { useState, useContext } from "react";
 import { AuthContext } from "../components/AccountDetails";
 import { WalletService } from "../components/WalletService";
 
-// Helperi pentru Responsivitate
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 const widthBaseScale = SCREEN_WIDTH / 375;
@@ -82,7 +81,7 @@ export default function Login({ navigation }) {
                     setShowImportModal(true);
                 }
             } else {
-                alert(data.detail || "Login failed.");
+                alert(data.detail || "Login failed. Make sure you have an account and a private key.");
             }
         } catch (error) {
             console.error("Technical Login Error:", error);
@@ -166,13 +165,6 @@ export default function Login({ navigation }) {
                     </TouchableOpacity>
                 </View>
 
-                <View style={styles.googleLoginView}>
-                    <TouchableOpacity style={styles.googleButton} onPress={handleGoogleLogin}>
-                        <Image source={require("../assets/google_symbol.png")} style={styles.googleIcon} />
-                        <Text style={styles.googleButtonText}>LOGIN WITH GOOGLE</Text>
-                    </TouchableOpacity>
-                </View>
-
                 <View style={styles.registerView}>
                     <TouchableOpacity onPress={() => {navigation.navigate('Register')}}>
                         <Text style={styles.registerText}>
@@ -252,6 +244,7 @@ const styles = StyleSheet.create({
     highlightText: { 
         color: '#C8E62E', 
         fontWeight: 'bold',
+        fontSize: Platform.select({ ios: normalize(14), android: normalize(10) }), 
         textAlign: 'center', 
     },
     titleContainer: { 
@@ -285,7 +278,17 @@ const styles = StyleSheet.create({
     },
     loginView: { 
         alignItems: 'center', 
-        marginTop: hp(6) 
+        position: 'absolute', 
+        bottom: hp(24),       
+        left: 0,
+        right: 0
+    },
+    registerView: { 
+        alignItems: 'center', 
+        position: 'absolute', 
+        bottom: Platform.select({ ios: hp(17), android: hp(16) }),       
+        left: 0,
+        right: 0
     },
     loginButton: { 
         width: wp(60), 
@@ -301,43 +304,18 @@ const styles = StyleSheet.create({
         shadowOpacity: 0.8,
         shadowRadius: 3,
     },
-    googleLoginView: { 
-        alignItems: 'center', 
-        marginTop: hp(3) 
-    },
-    googleButton: { 
-        width: wp(60), 
-        height: normalize(50, 'height'), 
-        backgroundColor: '#FFFFFF', 
-        justifyContent: 'center', 
-        alignItems: 'center', 
-        flexDirection: 'row', 
-        borderRadius: 15,
-        elevation: 5,
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.25,
-        shadowRadius: 3.84,
-    },
     ethereumIcon: { 
         width: Platform.select({ ios: normalize(25), android: normalize(20) }), 
         height: Platform.select({ ios: normalize(25), android: normalize(20) }), 
         marginRight: 10 
     },
-    googleIcon: { 
-        width: Platform.select({ ios: normalize(18), android: normalize(14) }), 
-        height: Platform.select({ ios: normalize(18), android: normalize(14) }), 
-        marginRight: 10 
-    },
-    registerView: { 
-        alignItems: 'center', 
-        marginTop: hp(3) 
-    },
     registerText: { 
         color: 'rgba(255,255,255,0.7)', 
-        fontSize: Platform.select({ ios: normalize(13), android: normalize(11) }),
-        letterSpacing: 1.4, 
-        fontFamily: 'monospace' 
+        fontSize: Platform.select({ ios: normalize(13), android: normalize(9) }),
+        letterSpacing: 1.4,
+        fontFamily: 'monospace',
+        textAlign: 'center',
+        lineHeight: Platform.select({ ios: normalize(18), android: normalize(14) })
     },
     buttonText: { 
         color: '#0F1B2D', 
@@ -346,13 +324,7 @@ const styles = StyleSheet.create({
         fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
         letterSpacing: 1 
     },
-    googleButtonText: { 
-        color: '#0F1B2D', 
-        fontWeight: '900', 
-        fontSize: Platform.select({ ios: normalize(12), android: normalize(9) }), 
-        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', 
-        letterSpacing: 1 
-    },
+
     modalOverlay: { 
         flex: 1, 
         backgroundColor: 'rgba(0,0,0,0.85)', 

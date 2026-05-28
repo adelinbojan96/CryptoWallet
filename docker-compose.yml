@@ -90,6 +90,9 @@ services:
       - .env
     environment:
       - REDIS_HOST=redis
+      - OLLAMA_HOST=http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     command: uvicorn main:app --host 0.0.0.0 --port 8003
     depends_on:
       - redis
@@ -124,3 +127,18 @@ services:
     depends_on:
       - zkp-calculator
       - gateway
+
+  celery-worker:
+    build: ./smart-contract-services
+    volumes:
+      - ./smart-contract-services:/app
+    env_file:
+      - ./smart-contract-services/.env
+    environment:
+      - RABBITMQ_HOST=rabbitmq
+      - REDIS_HOST=redis
+    command: celery -A web3_backend worker --loglevel=info
+    depends_on:
+      - redis
+      - rabbitmq
+      - smart-contract-services

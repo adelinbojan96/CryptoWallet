@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState, useContext } from 'react';
 import { 
-    Animated, View, ActivityIndicator, DeviceEventEmitter, Modal, 
-    StyleSheet, Image, Text, Platform, TouchableOpacity, ScrollView, 
+    Alert, Animated, View, ActivityIndicator, DeviceEventEmitter, Modal, 
+    StyleSheet, Image, Text, Platform, TouchableOpacity, ScrollView,
     TouchableWithoutFeedback, Keyboard, Dimensions, PixelRatio 
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -17,6 +17,7 @@ import { useScrollHandler } from "../assets/hooks/useHooksHandler";
 import { useNotificationManager } from '../assets/hooks/useNotificationManager';
 import { useQuickSearch } from '../assets/hooks/useQuickSearch';
 import { formatCompactNumber } from '../assets/util/Formatter';
+import { useTxPolling } from '../assets/hooks/useTxPolling';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 const widthBaseScale = SCREEN_WIDTH / 375;
@@ -44,24 +45,75 @@ export default function HomeDashboard({ route }) {
     const { handleScroll } = useScrollHandler();
     const { notifications, hasUnread, isProcessing, clearNotifications, markAsRead, executeClaim } = useNotificationManager(user);
     
+    const [currentPendingId, setCurrentPendingId] = useState(null);
+    const [claimingNotifId, setClaimingNotifId] = useState(null);
+
+    const { txStatus, isPolling } = useTxPolling(currentPendingId, !!currentPendingId);
+
+    useEffect(() => {
+        if (txStatus) {
+            if (txStatus.status === 'success') {
+                Alert.alert("Success", `Funds claimed! TX: ${txStatus.tx_hash}`);
+
+                DeviceEventEmitter.emit('REFRESH_BALANCES', true);
+                
+            } else if (txStatus.status === 'failed') {
+                Alert.alert("Claim Failed", txStatus.error || "Unknown error occurred.");
+            }
+
+            setCurrentPendingId(null);
+            setClaimingNotifId(null);
+        }
+    }, [txStatus]);
+
+    const handleClaimWrapper = async (selectedTransfer) => {
+        const result = await executeClaim(selectedTransfer);
+        
+        if (result && result.status === 'processing' && result.pending_id) {
+            setClaimingNotifId(selectedTransfer.id);
+            setCurrentPendingId(result.pending_id);
+        }
+    };
+
     const searchResults = useQuickSearch(searchQuery);
     const isDropdownOpen = searchQuery.length >= 3;
     const searchOverlayAnim = useRef(new Animated.Value(0)).current;
 
-
     const [isDecrypting, setIsDecrypting] = useState(false);
     const [decryptionProgress, setDecryptionProgress] = useState(0);
 
-    const renderTextProgressBar = (progress) => {
+    const renderProgressBar = (progress) => {
         const totalBlocks = 20; 
         const filledBlocks = Math.round((progress / 100) * totalBlocks);
-        const emptyBlocks = Math.max(0, totalBlocks - filledBlocks);
         
+        if (Platform.OS === 'ios') {
+            const emptyBlocks = Math.max(0, totalBlocks - filledBlocks);
+            return (
+                <Text style={{ fontFamily: 'Courier', fontSize: 18, marginTop: 15 }}>
+                    <Text style={{ color: '#C8E62E' }}>{'█'.repeat(filledBlocks)}</Text>
+                    <Text style={{ color: '#3D5275' }}>{'█'.repeat(emptyBlocks)}</Text>
+                </Text>
+            );
+        }
+
         return (
-            <Text style={{ fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace', fontSize: 18, marginTop: 15 }}>
-                <Text style={{ color: '#C8E62E' }}>{'█'.repeat(filledBlocks)}</Text>
-                <Text style={{ color: '#3D5275' }}>{'█'.repeat(emptyBlocks)}</Text>
-            </Text>
+            <View style={{ 
+                flexDirection: 'row', 
+                marginTop: 15, 
+                width: wp(40), 
+                height: 15 
+            }}>
+                {[...Array(totalBlocks)].map((_, i) => (
+                    <View 
+                        key={i} 
+                        style={{
+                            flex: 1,
+                            backgroundColor: i < filledBlocks ? '#C8E62E' : '#3D5275',
+                            marginHorizontal: 1
+                        }}
+                    />
+                ))}
+            </View>
         );
     };
 
@@ -147,7 +199,7 @@ export default function HomeDashboard({ route }) {
                     hasUnread={hasUnread}
                     clearNotifications={clearNotifications}
                     markAsRead={markAsRead}
-                    executeClaim={executeClaim}
+                    executeClaim={handleClaimWrapper}
                     onSearchChange={setSearchQuery}
                     onSearchFocusChange={setIsSearchActive}
                     isDropdownOpen={isDropdownOpen}
@@ -248,7 +300,7 @@ export default function HomeDashboard({ route }) {
                     <Image source={require("../assets/rotating_ethereum_cycle.gif")} style={styles.loadingGif} />
                     <Text style={styles.loadingText}>Decrypting States</Text>
                     <Text style={styles.subText}>This might take some minutes...</Text>
-                    {renderTextProgressBar(decryptionProgress)}
+                    {renderProgressBar(decryptionProgress)}
                     <Text style={[styles.subText, { 
                         color: decryptionProgress === 100 ? '#C8E62E' : '#ece5e5', 
                         marginTop: 10,

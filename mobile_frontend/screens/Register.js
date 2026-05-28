@@ -334,7 +334,7 @@ const styles = StyleSheet.create({
         backgroundColor: '#FFFFFF', 
         borderRadius: 10, 
         color: '#0F1B2D', 
-        fontSize: normalize(14), 
+        fontSize: Platform.select({ ios: normalize(14), android: normalize(11) }), 
         fontFamily: 'monospace', 
         paddingHorizontal: wp(5),
         ...Platform.select({

@@ -90,3 +90,8 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = 'static/'
+
+CELERY_BROKER_URL = f"amqp://guest:guest@{os.environ.get('RABBITMQ_HOST', 'rabbitmq')}:5672//"
+CELERY_RESULT_BACKEND = 'rpc://'
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'

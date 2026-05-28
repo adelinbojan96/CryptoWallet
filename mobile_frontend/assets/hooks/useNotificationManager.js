@@ -237,25 +237,20 @@ export function useNotificationManager(user) {
                 })
             });
 
-            if (submitResp.ok) {
-                Alert.alert("Success", "Funds claimed successfully!");
-                const updated = notifications.map(n => n.id === selectedTransfer.id ? { ...n, type: 'claimed' } : n);
-                setNotifications(updated);
-                AsyncStorage.setItem(`notifications_${user.id}`, JSON.stringify(updated));
+            const submitData = await submitResp.json();
 
-                await AsyncStorage.removeItem('@last_sync_time');
-                DeviceEventEmitter.emit('REFRESH_BALANCES', true);
-                
-                return { success: true };
+            if (submitResp.ok && submitData.status === 'processing') {
+                return { status: 'processing', pending_id: submitData.pending_id };
+            } else if (submitResp.ok && submitData.status === 'success') {
+                return { status: 'success' };
             } else {
-                const err = await submitResp.json();
-                throw new Error(err.message || "Blockchain validation failed.");
+                throw new Error(submitData.message || "Blockchain validation failed.");
             }
 
         } catch (e) {
             console.error("Claim Error:", e.message);
             Alert.alert("Eroare Claim", e.message);
-            return { success: false };
+            return null;
         } finally {
             setIsProcessing(false);
         }

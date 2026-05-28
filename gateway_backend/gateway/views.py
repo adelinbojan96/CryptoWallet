@@ -194,78 +194,6 @@ class SyncAccountsProxyView(APIView):
         except requests.exceptions.RequestException as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
-class GoogleAuthView(APIView):
-    permission_classes = [AllowAny]
-    def post(self, request):
-        id_token = request.data.get('id_token')
-        temp_wallet = request.data.get('wallet_address')
-
-        if not id_token:
-            return Response({"error": "No ID token provided"}, status=400)
-
-        try:
-            google_validate_url = f"https://oauth2.googleapis.com/tokeninfo?id_token={id_token}"
-            google_resp = requests.get(google_validate_url)
-            if google_resp.status_code != 200:
-                return Response({"error": "Invalid Google Token"}, status=400)
-
-            google_data = google_resp.json()
-            email = google_data.get('email')
-            name = google_data.get('name', '')
-            if not email:
-                return Response({"error": "Google account has no email"}, status=400)
-        except Exception as e:
-            return Response({"error": "Failed to validate token", "details": str(e)}, status=400)
-
-        hashed_email = hash_val(email)
-        encrypted_email = encrypt_val(email)
-        dummy_auth_email = f"{hashed_email[:30]}@hidden.local"
-
-        try:
-            profile = UserProfile.objects.get(email_hash=hashed_email)
-            user = profile.user
-            refresh = RefreshToken.for_user(user)
-
-            return Response({
-                "status": "logged_in",
-                "message": "Login Successful via Google",
-                "id": user.id,
-                "username": user.username,
-                "wallet_address": profile.wallet_address,
-                "access": str(refresh.access_token),
-                "refresh": str(refresh)
-            }, status=200)
-
-        except UserProfile.DoesNotExist:
-            if not temp_wallet:
-                return Response({"error": "Wallet address required for new registration"}, status=400)
-            temp_public_key = request.data.get('public_key', '')
-
-            base_username = name.replace(" ", "").lower() or email.split('@')[0]
-            random_suffix = ''.join(random.choices(string.digits, k=4))
-            new_username = f"{base_username[:10]}{random_suffix}"
-            existing_ids = set(User.objects.values_list('id', flat=True))
-            next_id = 1
-            while next_id in existing_ids:
-                next_id += 1
-
-            user = User.objects.create_user(
-                id=next_id,
-                username=new_username,
-                email=dummy_auth_email,
-                password=User.objects.make_random_password()
-            )
-            user.is_active = True
-            user.save()
-
-            profile, _ = UserProfile.objects.get_or_create(user=user)
-            profile.email = encrypted_email
-            profile.email_hash = hashed_email
-            profile.wallet_address = temp_wallet
-            profile.public_key = temp_public_key
-            profile.is_email_verified = True
-            profile.save()
-
 class RegisterView(APIView):
     permission_classes = [AllowAny]
 
@@ -451,6 +379,16 @@ class CheckVerificationStatusView(APIView):
             return Response({"verified": True}, status=200)
         except User.DoesNotExist:
             return Response({"verified": False}, status=200)
+
+class CheckTxStatusProxyView(APIView):
+    permission_classes = [AllowAny]
+
+    def get(self, request, pending_id, *args, **kwargs):
+        try:
+            response = requests.get(f"{ZK_SERVICE_URL}/check-tx-status/{pending_id}")
+            return Response(response.json(), status=response.status_code)
+        except requests.exceptions.RequestException as e:
+            return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class LoginView(APIView):
     permission_classes = [AllowAny]

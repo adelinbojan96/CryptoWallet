@@ -13,3 +13,4 @@ eciespy
 coincurve
 psycopg2-binary>=2.9.9
 pika>=1.3.2
+celery>=5.3.6

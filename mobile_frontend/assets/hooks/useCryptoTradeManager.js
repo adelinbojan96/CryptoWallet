@@ -31,7 +31,6 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     }
                 }
             } catch (e) {
-
                 console.warn("[SYNC] Verification error, retrying...", e.message);
             }
             
@@ -136,13 +135,48 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 })
             });
 
+            const submitData = await submitResp.json();
+
             if (!submitResp.ok) {
-                const errorData = await submitResp.json();
-                throw new Error(errorData.message || "Blockchain validation failed.");
+                throw new Error(submitData.message || "Blockchain validation failed.");
+            }
+
+            // === CELERY ASYNC POLLING LOGIC ===
+            if (submitData.status === 'processing') {
+                console.log(`[DEBUG] Celery Task Queued. Pending ID: ${submitData.pending_id}. Polling server...`);
+                setTradeStatusText('Mining on blockchain (can take up to 2 min)...');
+
+                const pollStart = Date.now();
+                const POLL_TIMEOUT_MS = 120000; // 2 minutes
+
+                while (true) {
+                    if (Date.now() - pollStart > POLL_TIMEOUT_MS) {
+                        throw new Error("Transaction timed out waiting for blockchain confirmation (>2 min). Please check status manually.");
+                    }
+                    await sleep(3000);
+                    
+                    let checkData = null;
+                    try {
+                        const checkResp = await fetch(`${GATEWAY_URL}/check-tx-status/${submitData.pending_id}`);
+                        if (checkResp.ok) {
+                            checkData = await checkResp.json();
+                        }
+                    } catch (networkErr) {
+                        console.warn("[DEBUG] Polling network error (retrying):", networkErr.message);
+                    }
+
+                    if (checkData?.status === 'success') {
+                        console.log(`[DEBUG] Celery Task Complete! TX: ${checkData.tx_hash}`);
+                        return checkData;
+                    } else if (checkData?.status === 'failed') {
+                        throw new Error(checkData.error || "Transaction failed on blockchain.");
+                    }
+                    // 'processing' or null (network blip) → keep polling
+                }
             }
             
-            console.log("[DEBUG] Single ZKP transfer complete!");
-            return await submitResp.json();
+            console.log("[DEBUG] Single ZKP transfer complete (Synchronous fallback)!");
+            return submitData;
 
         } catch (networkError) {
             console.error(`[NETWORK ERROR IN executeSingleZkpTransfer]:`, networkError.message);
@@ -199,7 +233,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
             if (isUsdToCoin) {
                 // ================= BUY (USD -> CRYPTO) =================
-                setTradeStatusText('Sending USD to Liquidity Pool');
+                setTradeStatusText('Preparing USD transaction...');
                 
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`, {
                     headers: { 'Authorization': `Bearer ${jwtToken}` }
@@ -218,10 +252,10 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
 
                 await executeSingleZkpTransfer({ id: 0 }, myUsdProfile, poolUsdProfile, usdWei); 
 
-                setTradeStatusText('Verifying blockchain sync (max 10s)...');
+                setTradeStatusText('Verifying state sync...');
                 await waitForPoolSync(0, usdPoolData.encrypted_state);
 
-                setTradeStatusText(`Receiving ${coin.symbol.toUpperCase()}`);
+                setTradeStatusText(`Preparing ${coin.symbol.toUpperCase()} transfer...`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`, {
                     headers: { 'Authorization': `Bearer ${jwtToken}` }
@@ -261,7 +295,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }
 
-                setTradeStatusText(`Sending ${coin.symbol.toUpperCase()} to Pool`);
+                setTradeStatusText(`Preparing ${coin.symbol.toUpperCase()} transfer...`);
                 
                 const cryptoPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=${coin.token_id}`, {
                     headers: { 'Authorization': `Bearer ${jwtToken}` }
@@ -278,12 +312,12 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                     publicKey: poolPublicKey
                 };
                 
-                await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, cryptoWei); // Trimit `cryptoWei`
+                await executeSingleZkpTransfer({ id: coin.token_id }, myCryptoProfile, poolCryptoProfile, cryptoWei); 
 
-                setTradeStatusText('Verifying blockchain sync (max 10s)...');
+                setTradeStatusText('Verifying state sync...');
                 await waitForPoolSync(coin.token_id, cryptoPoolData.encrypted_state);
 
-                setTradeStatusText('Receiving USD from Pool');
+                setTradeStatusText('Preparing USD transfer...');
                 
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`, {
                     headers: { 'Authorization': `Bearer ${jwtToken}` }
