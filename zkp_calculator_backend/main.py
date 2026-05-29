@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+import threading
 import ecies, subprocess, json, uuid, os, traceback, requests, atexit, time
 
 app = FastAPI()
@@ -9,13 +10,15 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 # hash daemon
 hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 atexit.register(lambda: hash_proc.terminate())
+_hash_lock = threading.Lock()
 
 
 def safe_hash_command(command):
     global hash_proc
-    hash_proc.stdin.write(command + "\n")
-    hash_proc.stdin.flush()
-    return hash_proc.stdout.readline().strip()
+    with _hash_lock:
+        hash_proc.stdin.write(command + "\n")
+        hash_proc.stdin.flush()
+        return hash_proc.stdout.readline().strip()
 
 def get_merkle_proof(leaves, index):
     proof, indices = [], []
@@ -68,7 +71,11 @@ async def generate_proof(data: TradeData):
 
         # public leaves gathering from gateway
         ZK_URL = os.environ.get("ZK_SERVICE_URL", "http://smart-contract-services:8001/api")
-        leaves = requests.get(f"{ZK_URL}/merkle-leaves/").json()["leaves"]
+        internal_secret = os.environ.get("INTERNAL_SERVICE_SECRET", "")
+        leaves = requests.get(
+            f"{ZK_URL}/merkle-leaves/",
+            headers={"X-Internal-Token": internal_secret}
+        ).json()["leaves"]
 
         # calculate proof
         s_proof, s_indices = get_merkle_proof(leaves, data.s_idx)

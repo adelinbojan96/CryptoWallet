@@ -1,11 +1,11 @@
-Django==3.2
-djongo
-pymongo[srv]
-certifi
-djangorestframework
-djangorestframework-simplejwt
-django-cors-headers
-requests
+Django==4.2
+pymongo==4.8.0
+certifi==2024.8.30
+djangorestframework==3.14.0
+djangorestframework-simplejwt==5.3.1
+django-cors-headers==4.3.1
+httpx==0.27.0
+adrf==0.1.4
 psycopg2-binary
 dj-database-url
 python-dotenv
@@ -18,4 +18,4 @@ channels
 daphne
 websockets
 web3==6.0.0
-eth-account==0.8.0
+eth-account==0.9.0

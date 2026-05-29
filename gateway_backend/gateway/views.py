@@ -4,9 +4,8 @@ import threading
 import hashlib
 import os
 from cryptography.fernet import Fernet
-import psycopg2
 import redis
-import requests
+import httpx
 import pika
 import asyncio
 import websockets
@@ -20,9 +19,10 @@ from django.core.mail import send_mail
 from django.http import HttpResponse
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.views import APIView
+from adrf.views import APIView as AsyncAPIView
 from rest_framework.response import Response
 from rest_framework.permissions import AllowAny, IsAuthenticated
-from django.db import transaction
+from django.db import transaction, connection
 from .models import UserProfile, Contact
 from .serializers import RegisterSerializer, LoginSerializer
 
@@ -34,6 +34,12 @@ import json
 load_dotenv()
 ZK_SERVICE_URL = os.environ.get("ZK_SERVICE_URL")
 ENCLAVE_SERVICE_URL = os.environ.get("ENCLAVE_SERVICE_URL", "http://zkp-calculator:8002")
+_INTERNAL_SECRET = os.environ.get("INTERNAL_SERVICE_SECRET", "")
+_http = httpx.Client(timeout=30.0, follow_redirects=True)
+
+def _zk_headers():
+    """Returns the auth header required by smart-contract-services."""
+    return {"X-Internal-Token": _INTERNAL_SECRET}
 
 # FERNET key used for not seeing the mail address directly on db
 FERNET_KEY = os.environ.get("FERNET_KEY")
@@ -92,14 +98,15 @@ class NotificationProxyConsumer(AsyncWebsocketConsumer):
         if hasattr(self, 'backend_ws'):
             await self.backend_ws.send(text_data)
 
-class ZkGenerateProofProxyView(APIView):
+class ZkGenerateProofProxyView(AsyncAPIView):
     permission_classes = [IsAuthenticated]
 
-    def post(self, request, *args, **kwargs):
+    async def post(self, request, *args, **kwargs):
         try:
-            response = requests.post(f"{ENCLAVE_SERVICE_URL}/generate-proof", json=request.data, timeout=120)
+            async with httpx.AsyncClient(timeout=120) as client:
+                response = await client.post(f"{ENCLAVE_SERVICE_URL}/generate-proof", json=request.data)
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "Enclave Service Unavailable", "details": str(e)}, status=503)
 
 class ZkInitiateProxyView(APIView):
@@ -115,7 +122,7 @@ class ZkInitiateProxyView(APIView):
             payload["sender_id"] = request.user.id
             payload["sender_address"] = request.user.profile.wallet_address
 
-            response = requests.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload)
+            response = _http.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload, headers=_zk_headers())
 
             if response.status_code != 200:
                 return Response(response.json(), status=response.status_code)
@@ -139,14 +146,14 @@ class ZkInitiateProxyView(APIView):
                     "data": rmq_transfer_payload
                 }
                 try:
-                    requests.post("https://exp.host/--/api/v2/push/send", json=push_payload, timeout=5)
+                    _http.post("https://exp.host/--/api/v2/push/send", json=push_payload, timeout=5)
                 except: pass
 
             return Response(zk_data, status=200)
 
         except UserProfile.DoesNotExist:
             return Response({"error": "Recipient not found"}, status=404)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkAcceptProxyView(APIView):
@@ -155,9 +162,9 @@ class ZkAcceptProxyView(APIView):
     def post(self, request, *args, **kwargs):
         payload = request.data.copy()
         try:
-            response = requests.post(f"{ZK_SERVICE_URL}/trade/accept/", json=payload)
+            response = _http.post(f"{ZK_SERVICE_URL}/trade/accept/", json=payload, headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkTradeProxyView(APIView):
@@ -178,9 +185,9 @@ class ZkTradeProxyView(APIView):
                 except UserProfile.DoesNotExist:
                     return Response({"error": "Recipient address not found in the system."}, status=404)
 
-            response = requests.post(f"{ZK_SERVICE_URL}/trade/", json=payload)
+            response = _http.post(f"{ZK_SERVICE_URL}/trade/", json=payload, headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class SyncAccountsProxyView(APIView):
@@ -189,9 +196,9 @@ class SyncAccountsProxyView(APIView):
     def get(self, request, *args, **kwargs):
         try:
             last_id = request.query_params.get('last_id', -1)
-            response = requests.get(f"{ZK_SERVICE_URL}/sync-accounts/?last_id={last_id}")
+            response = _http.get(f"{ZK_SERVICE_URL}/sync-accounts/?last_id={last_id}", headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class RegisterView(APIView):
@@ -338,10 +345,10 @@ class VerifyEmailView(APIView):
             profile.save()
 
             try:
-                res = requests.post(f"{ZK_SERVICE_URL}/register-empty/", json={
+                res = _http.post(f"{ZK_SERVICE_URL}/register-empty/", json={
                     "public_key": profile.public_key,
                     "user_id": user.id
-                })
+                }, headers=_zk_headers())
             except Exception as e:
                 print("ZK REGISTER EXCEPTION:", str(e))
 
@@ -385,9 +392,9 @@ class CheckTxStatusProxyView(APIView):
 
     def get(self, request, pending_id, *args, **kwargs):
         try:
-            response = requests.get(f"{ZK_SERVICE_URL}/check-tx-status/{pending_id}")
+            response = _http.get(f"{ZK_SERVICE_URL}/check-tx-status/{pending_id}/", headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class LoginView(APIView):
@@ -468,7 +475,7 @@ class CurrenciesView(APIView):
     permission_classes = [IsAuthenticated]
     def get(self, request, user_id):
         try:
-            response = requests.get(f"{ZK_SERVICE_URL}/internal/currencies/{user_id}/")
+            response = _http.get(f"{ZK_SERVICE_URL}/internal/currencies/{user_id}/", headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
         except Exception as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
@@ -629,9 +636,9 @@ class MerkleLeavesProxyView(APIView):
 
     def get(self, request, *args, **kwargs):
         try:
-            response = requests.get(f"{ZK_SERVICE_URL}/merkle-leaves/")
+            response = _http.get(f"{ZK_SERVICE_URL}/merkle-leaves/", headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class ZkGetProofsProxyView(APIView):
@@ -639,9 +646,9 @@ class ZkGetProofsProxyView(APIView):
 
     def post(self, request, *args, **kwargs):
         try:
-            response = requests.post(f"{ZK_SERVICE_URL}/trade/get-proofs/", json=request.data)
+            response = _http.post(f"{ZK_SERVICE_URL}/trade/get-proofs/", json=request.data, headers=_zk_headers())
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 class PoolStatusProxyView(APIView):
@@ -650,9 +657,9 @@ class PoolStatusProxyView(APIView):
         try:
             token_id = request.query_params.get('token_id', '0')
 
-            response = requests.get(f"{ZK_SERVICE_URL}/pool-status/?token_id={token_id}", timeout=10)
+            response = _http.get(f"{ZK_SERVICE_URL}/pool-status/?token_id={token_id}", headers=_zk_headers(), timeout=10)
             return Response(response.json(), status=response.status_code)
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             return Response({"error": "ZK Service Unavailable", "details": str(e)}, status=503)
 
 
@@ -660,9 +667,7 @@ class PublicTokensView(APIView):
     permission_classes = [AllowAny]
     def get(self, request):
         try:
-            db_url = os.environ.get("DATABASE_URL")
-            conn = psycopg2.connect(db_url)
-            cursor = conn.cursor()
+            cursor = connection.cursor()
             cursor.execute("SELECT token_id, slug, ticker, name FROM tokens WHERE is_active = TRUE;")
 
             tokens_info = []
@@ -692,7 +697,7 @@ class PublicTokensView(APIView):
                     "image": image_url
                 })
 
-            conn.close()
+            cursor.close()
             return Response({"status": "success", "tokens": tokens_info})
         except Exception as e:
             return Response({"status": "error", "message": str(e)}, status=500)
@@ -723,9 +728,10 @@ class DeleteAccountView(APIView):
         try:
             profile = UserProfile.objects.get(user=user)
             wallet_address = profile.wallet_address
-            bridge_resp = requests.post(
+            bridge_resp = _http.post(
                 f"{ZK_SERVICE_URL}/decommission/",
                 json={"wallet_address": wallet_address},
+                headers=_zk_headers(),
                 timeout=15
             )
 
@@ -750,7 +756,7 @@ class AIChatProxyView(APIView):
             target_url = f"{AI_SERVICE_URL}/chat"
             print(f"[DEBUG] 3. Gateway-ul încearcă să trimită POST către: {target_url}")
 
-            response = requests.post(
+            response = _http.post(
                 target_url,
                 json=payload,
                 timeout=120
@@ -767,7 +773,7 @@ class AIChatProxyView(APIView):
 
             return Response(response.json(), status=response.status_code)
 
-        except requests.exceptions.RequestException as e:
+        except httpx.RequestError as e:
             print(f"\n[DEBUG-EROARE] 💥 AI Service nu a putut fi contactat: {str(e)}\n")
             return Response(
                 {"error": "AI Service is offline or unreachable", "details": str(e)},
