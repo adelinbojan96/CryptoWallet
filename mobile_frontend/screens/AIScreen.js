@@ -1,689 +1,633 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ScrollView, KeyboardAvoidingView, Platform, StyleSheet, DeviceEventEmitter, Animated, Alert, Dimensions, TouchableWithoutFeedback, PanResponder, Image } from 'react-native';
-import { Send, X } from 'lucide-react-native'; 
-import { MessageBubble, TypingDots, RobotMascot } from '../components/AIChatComponents'; 
-import { BottomNav } from '../components/BottomNav';
-import AsyncStorage from '@react-native-async-storage/async-storage'; 
-import { useLivePrices } from '../assets/hooks/useLivePrices';
-import * as SecureStore from 'expo-secure-store';
+import { View, Text, Animated, StyleSheet, Platform, TouchableWithoutFeedback } from 'react-native';
+import Svg, { Rect, Circle, Line, Path, G, Defs, LinearGradient, Stop } from 'react-native-svg';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+export function useBlinkAnimation(active) {
+  const [isBlinking, setIsBlinking] = useState(false);
 
-const GATEWAY_URL = 'http://100.126.72.9:8088/api/gateway/vola/chat/'; 
+  useEffect(() => {
+    if (!active) return;
 
-// Traducerea intervalelor: Afișaj curat pentru utilizator -> Valori pe înțelesul XGBoost
-const horizonOptions = [
-  { label: '24H', value: '1d' },
-  { label: 'A Week', value: '7d' },
-  { label: 'A Month', value: '30d' },
-  { label: '3 Months', value: '180d' },
-  { label: 'One Year', value: '365d' },
-  { label: '3 Years', value: '1095d' } 
+    let blinkTimer;
+    let resetTimer;
+
+    const scheduleBlink = () => {
+      const delay = 2200 + Math.random() * 2800;
+
+      blinkTimer = setTimeout(() => {
+        setIsBlinking(true);
+
+        resetTimer = setTimeout(() => {
+          setIsBlinking(false);
+          scheduleBlink();
+        }, 130);
+      }, delay);
+    };
+
+    scheduleBlink();
+
+    return () => {
+      clearTimeout(blinkTimer);
+      clearTimeout(resetTimer);
+    };
+  }, [active]);
+
+  return isBlinking;
+}
+
+const THINKING_TERMS = [
+  { id: 1, text: "∑ P(x)", left: -20, top: 20, delay: 0, duration: 2100, size: 12 },
+  { id: 2, text: "RSI > 70", left: -45, top: 70, delay: 1000, duration: 2300, size: 11 },
+  { id: 3, text: "μ = 0", left: -15, top: 110, delay: 1800, duration: 2200, size: 12 },
+  { id: 4, text: "β = 1.42", left: -25, top: -30, delay: 1400, duration: 2500, size: 12 },
+  { id: 5, text: "∫ f(x)dx", left: 10, top: -20, delay: 1500, duration: 2400, size: 13 },
+  { id: 6, text: "f: X → Y", left: 95, top: -25, delay: 700, duration: 2800, size: 12 },
+  { id: 7, text: "MACD Cross", left: 130, top: 30, delay: 500, duration: 2500, size: 11 },
+  { id: 8, text: "XGBoost", left: 140, top: 80, delay: 200, duration: 2800, size: 14 },
+  { id: 9, text: "σ² Variance", left: 125, top: -5, delay: 800, duration: 2200, size: 12 },
+  { id: 10, text: "α = 0.01", left: 145, top: 50, delay: 1200, duration: 2600, size: 10 },
 ];
 
-export default function AIScreen({root}) {
-  const initialGreeting = { id: '0', role: 'assistant', content: "Hey there, I am VOLA, your quantitative crypto analyst. Ask me anything." };
-  const [messages, setMessages] = useState([initialGreeting]);
-  const [input, setInput] = useState('');
-  const [isTypingResponse, setIsTypingResponse] = useState(false);
-  const scrollViewRef = useRef(null);
-  const lastOffsetY = useRef(0);
-
-  const slideAnim = useRef(new Animated.Value(SCREEN_HEIGHT)).current;
-  const sheetOffset = useRef(SCREEN_HEIGHT);
-
-  const [settingsVisible, setSettingsVisible] = useState(false);
-  
-  // MATCHED TO BACKEND EXPECTATIONS
-  const [horizon, setHorizon] = useState('30d');
-  const [risk, setRisk] = useState('Balanced');
-  const [usePersonalizedInfo, setUsePersonalizedInfo] = useState(false); 
-  
-  const [availableAssets, setAvailableAssets] = useState(['BTC']); 
-  const [asset, setAsset] = useState('BTC'); 
-
-  // Single Source of Truth: Totul vine din hook-ul tău live!
-  const livePrices = useLivePrices('all');
-
-  const mascotState = isTypingResponse 
-    ? 'thinking' 
-    : (input.trim().length > 0 ? 'typing' : 'idle');
+const FloatingTerm = ({ text, left, top, delay, duration, size }) => {
+  const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const activeSymbols = Object.values(livePrices).map(coin => coin.symbol);
-
-    if (activeSymbols.length > 0) {
-      const uniqueSymbols = [...new Set(activeSymbols)];
-      
-      setAvailableAssets(uniqueSymbols);
-
-      if (!uniqueSymbols.includes(asset)) {
-        setAsset(uniqueSymbols[0]);
-      }
-    }
-  }, [livePrices]); 
-
-  useEffect(() => {
-    const listener = slideAnim.addListener(({ value }) => {
-      sheetOffset.current = value;
-    });
-    return () => slideAnim.removeListener(listener);
-  }, [slideAnim]);
-
-  const panResponder = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: (_, gestureState) =>
-        Math.abs(gestureState.dy) > 4,
-
-      onPanResponderMove: (_, gestureState) => {
-        const newY = sheetOffset.current + gestureState.dy;
-        if (newY >= 0) {
-          slideAnim.setValue(newY);
-        }
-      },
-
-      onPanResponderRelease: (_, gestureState) => {
-        const shouldClose =
-          gestureState.dy > 80 || gestureState.vy > 0.5;
-
-        if (shouldClose) {
-          setSettingsVisible(false);
-          Animated.spring(slideAnim, {
-            toValue: SCREEN_HEIGHT,
-            useNativeDriver: true,
-            friction: 8,
-            tension: 65,
-          }).start(() => {
-            sheetOffset.current = SCREEN_HEIGHT;
-          });
-        } else {
-          Animated.spring(slideAnim, {
-            toValue: 0,
-            useNativeDriver: true,
-            friction: 8,
-            tension: 65,
-          }).start(() => {
-            sheetOffset.current = 0;
-          });
-        }
-      },
-    })
-  ).current;
-
-  useEffect(() => {
-    if (scrollViewRef.current) {
-      setTimeout(() => {
-        scrollViewRef.current.scrollToEnd({ animated: true });
-      }, 100);
-    }
-  }, [messages.length, isTypingResponse]);
-
-  const toggleSettings = (show) => {
-    setSettingsVisible(show);
-    Animated.spring(slideAnim, {
-      toValue: show ? 0 : SCREEN_HEIGHT,
-      useNativeDriver: true,
-      friction: 8,
-      tension: 65
-    }).start(() => {
-      sheetOffset.current = show ? 0 : SCREEN_HEIGHT;
-    });
-  };
-
-  const handleInputChange = (val) => {
-    setInput(val);
-  };
-
-  const clearChat = () => {
-    Alert.alert(
-      "Clear History",
-      "Do you want to delete the chat history?",
-      [
-        { text: "Cancel", style: "cancel" },
-        { 
-          text: "Clear", 
-          style: "destructive", 
-          onPress: () => {
-            setMessages([initialGreeting]);
-            setIsTypingResponse(false);
-          } 
-        }
-      ]
-    );
-  };
-
-  const sendMessage = async () => {
-    const trimmed = input.trim();
-    if (!trimmed || isTypingResponse) return;
-    
-    const selectedCoinInfo = Object.values(livePrices).find(c => c.symbol === asset);
-    const actualAssetId = selectedCoinInfo ? selectedCoinInfo.id : asset.toLowerCase();
-
-    const userMessage = { id: Date.now().toString(), role: 'user', content: trimmed };
-    setMessages(prev => [...prev, userMessage]);
-    setInput('');
-    setIsTypingResponse(true); 
-    
-    try {
-      const token = await SecureStore.getItemAsync('jwt_token'); 
-
-      const requestHeaders = {
-        'Content-Type': 'application/json'
-      };
-
-      if (token) {
-        requestHeaders['Authorization'] = `Bearer ${token}`;
-      }
-
-      const response = await fetch(GATEWAY_URL, {
-        method: 'POST',
-        headers: requestHeaders,
-        body: JSON.stringify({
-          message: trimmed,
-          horizon: horizon,
-          risk: risk,
-          asset: actualAssetId,
-          usePersonalizedInfo: usePersonalizedInfo 
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.delay(delay),
+        Animated.timing(anim, {
+          toValue: 1,
+          duration,
+          useNativeDriver: true
         })
-      });
+      ])
+    );
 
-      const data = await response.json();
+    loop.start();
 
-      if (response.ok) {
-        setMessages(prev => [...prev, { 
-          id: (Date.now() + 1).toString(), 
-          role: 'assistant', 
-          content: data.content 
-        }]);
-      } else {
-        setMessages(prev => [...prev, { 
-          id: (Date.now() + 1).toString(), 
-          role: 'assistant', 
-          content: `Eroare sistem: ${data.error || 'Serverul AI nu răspunde.'}` 
-        }]);
-      }
-    } catch (error) {
-      console.error("Chat Error:", error);
-      setMessages(prev => [...prev, { 
-        id: (Date.now() + 1).toString(), 
-        role: 'assistant', 
-        content: "Network error. Nu mă pot conecta la Gateway." 
-      }]);
-    } finally {
-      setIsTypingResponse(false);
-    }
-  };
+    return () => loop.stop();
+  }, [anim, delay, duration]);
 
-  const handleScroll = (event) => {
-    const currentOffsetY = event.nativeEvent.contentOffset.y;
-    if (currentOffsetY > lastOffsetY.current + 5) {
-      DeviceEventEmitter.emit('onScrollDirection', 'down');
-    } else if (currentOffsetY < lastOffsetY.current - 5) {
-      DeviceEventEmitter.emit('onScrollDirection', 'up');
-    }
-    lastOffsetY.current = currentOffsetY;
-  };
+  const translateY = anim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, -40]
+  });
 
-  const renderSelectionRow = (title, options, selectedValue, onSelect) => (
-    <View style={styles.settingsRow}>
-      <Text style={styles.settingsLabel}>{title}</Text>
-      <ScrollView 
-        horizontal 
-        showsHorizontalScrollIndicator={false} 
-        bounces={false}
-        overScrollMode="never"
-        contentContainerStyle={styles.optionsContainer}
-      >
-        {options.map((opt) => {
-          const isObject = typeof opt === 'object';
-          const label = isObject ? opt.label : opt;
-          const val = isObject ? opt.value : opt;
-          const isSelected = selectedValue === val;
-          return (
-            <TouchableOpacity
-              key={val}
-              style={[styles.optionButton, isSelected && styles.optionButtonSelected]}
-              onPress={() => onSelect(val)}
-              activeOpacity={0.7}
-            >
-              <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                {label}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-    </View>
-  );
-
-  // Randare complet dinamică a listei de monede folosind useLivePrices
-  const renderAssetSelectionRow = (title, options, selectedValue, onSelect) => (
-    <View style={styles.settingsRow}>
-      <Text style={styles.settingsLabel}>{title}</Text>
-      <ScrollView 
-        horizontal 
-        showsHorizontalScrollIndicator={false} 
-        bounces={false}
-        overScrollMode="never"
-        contentContainerStyle={styles.optionsContainer}
-      >
-        {options.map((option) => {
-          const isSelected = selectedValue === option;
-          
-          // Căutăm datele venite din backend prin WebSocket stream
-          const liveCoin = Object.values(livePrices).find(c => c.symbol === option);
-          const coinName = liveCoin ? liveCoin.name : option;
-          const coinLogo = liveCoin ? liveCoin.image : `https://public.binanceapi.com/static/images/common/web-lite/crypto/${option.toLowerCase()}.png`;
-
-          return (
-            <TouchableOpacity
-              key={option}
-              style={[styles.optionAssetButton, isSelected && styles.optionButtonSelected]}
-              onPress={() => onSelect(option)}
-              activeOpacity={0.7}
-            >
-              <Image source={{ uri: coinLogo }} style={styles.assetIcon} />
-              <Text style={[styles.optionText, isSelected && styles.optionTextSelected]}>
-                {coinName}
-              </Text>
-            </TouchableOpacity>
-          );
-        })}
-      </ScrollView>
-    </View>
-  );
+  const opacity = anim.interpolate({
+    inputRange: [0, 0.2, 0.8, 1],
+    outputRange: [0, 0.4, 0.4, 0]
+  });
 
   return (
-    <View style={styles.mainWrapper}>
-      <KeyboardAvoidingView 
-        style={styles.container} 
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? -60 : 0}
-      >
-        <View style={styles.header}>
-          <View style={styles.leftControls}>
-            <TouchableOpacity 
-              style={styles.prefsButton} 
-              onPress={() => toggleSettings(true)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.prefsButtonText}>PREFERENCES</Text>
-            </TouchableOpacity>
-          </View>
+    <Animated.Text
+      style={{
+        position: 'absolute',
+        left,
+        top,
+        fontSize: size,
+        color: '#38bdf8',
+        opacity,
+        transform: [{ translateY }],
+        fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+        fontWeight: 'bold',
+        zIndex: -1,
+      }}
+    >
+      {text}
+    </Animated.Text>
+  );
+};
 
-          <View style={styles.headerTextContainer}>
-            <Text style={styles.headerTitle}>AI Assistant </Text>
-            <Text style={styles.headerName}>VOLA </Text>
-          </View>
-        </View>
+export function RobotMascot({ state }) {
+  const [isPetted, setIsPetted] = useState(false);
+  const scaleAnim = useRef(new Animated.Value(1)).current;
 
-        <View style={styles.messagesContainer}>
-          <View style={{ alignItems: 'center', paddingTop: 0, paddingBottom: 10, transform: [{ scale: 0.8 }] }}>
-            <RobotMascot state={mascotState} />
-          </View>
+  const isBlinking = useBlinkAnimation(state === 'idle' && !isPetted);
+  const isThinking = state === 'thinking';
 
-          <View style={styles.mascotDivider} />
+  const eyeScaleY = isPetted ? 0.15 : (isBlinking ? 0.06 : 1);
+  const floatAnim = useRef(new Animated.Value(0)).current;
 
-          <ScrollView 
-            ref={scrollViewRef}
-            onScroll={handleScroll}
-            scrollEventThrottle={16}
-            onContentSizeChange={() => scrollViewRef.current?.scrollToEnd({ animated: true })}
-            contentContainerStyle={styles.scrollContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {messages.map((msg) => (
-              <View key={msg.id} style={styles.messageGroup}>
-                <MessageBubble message={msg} />
-              </View>
-            ))}
-            
-            {isTypingResponse && (
-              <View style={styles.messageGroup}>
-                <View style={styles.typingIndicator}>
-                  <TypingDots />
-                </View>
-              </View>
-            )}
-          </ScrollView>
-        </View>
+  useEffect(() => {
+    if (state === 'typing') {
+      floatAnim.stopAnimation();
+      return;
+    }
 
-        <View style={styles.inputArea}>
-          <View style={styles.inputContainer}>
-            <TextInput
-              style={styles.input}
-              value={input}
-              onChangeText={handleInputChange}
-              placeholder="Ask anything..."
-              placeholderTextColor="#4b5563"
-              editable={!isTypingResponse}
-              onSubmitEditing={sendMessage}
+    const floatUp = state === 'idle' ? -7 : -4;
+    const duration = state === 'idle' ? 1300 : 700;
+
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(floatAnim, {
+          toValue: floatUp,
+          duration,
+          useNativeDriver: true
+        }),
+        Animated.timing(floatAnim, {
+          toValue: 0,
+          duration,
+          useNativeDriver: true
+        })
+      ])
+    );
+
+    loop.start();
+
+    return () => loop.stop();
+  }, [state, floatAnim]);
+
+  const handlePressIn = () => {
+    setIsPetted(true);
+    Animated.spring(scaleAnim, { 
+      toValue: 0.9, 
+      friction: 5, 
+      tension: 100, 
+      useNativeDriver: true 
+    }).start();
+  };
+
+  const handlePressOut = () => {
+    setIsPetted(false);
+    Animated.spring(scaleAnim, { 
+      toValue: 1, 
+      friction: 3, 
+      tension: 50, 
+      useNativeDriver: true 
+    }).start();
+  };
+
+  const mouthCurve = isPetted ? "M 50 84 Q 74 108 98 84" : "M 54 87 Q 74 100 94 87";
+  
+  const eyeColor = isPetted ? '#38bdf8' : (isThinking ? '#d4ff00' : '#4ade80');
+  const accentBlue = '#38bdf8';
+  const bodyDark = '#0f1729';
+  const bodyMid = '#1a2332';
+  const stroke = '#d4ff00';
+
+  return (
+    <TouchableWithoutFeedback onPressIn={handlePressIn} onPressOut={handlePressOut} delayPressIn={0}>
+      <Animated.View style={{ transform: [{ translateY: floatAnim }, { scale: scaleAnim }] }}>
+        <View style={{ position: 'relative' }}>
+          {isThinking && THINKING_TERMS.map(term => (
+            <FloatingTerm key={term.id} {...term} />
+          ))}
+
+          <Svg width="148" height="172" viewBox="0 0 148 172" fill="none">
+            <Defs>
+              <LinearGradient id="headGrad" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#223050" />
+                <Stop offset="1" stopColor={bodyMid} />
+              </LinearGradient>
+
+              <LinearGradient id="bodyGrad" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#1e3a5f" />
+                <Stop offset="0.5" stopColor="#162840" />
+                <Stop offset="1" stopColor={bodyDark} />
+              </LinearGradient>
+
+              <LinearGradient id="panelGrad" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#0a1628" />
+                <Stop offset="1" stopColor="#0d1e35" />
+              </LinearGradient>
+
+              <LinearGradient id="shoulderShine" x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor="#2a4a6e" stopOpacity="1" />
+                <Stop offset="1" stopColor="#0f1f35" stopOpacity="1" />
+              </LinearGradient>
+            </Defs>
+
+            <Line
+              x1="74"
+              y1="10"
+              x2="74"
+              y2="34"
+              stroke={stroke}
+              strokeWidth="2.5"
+              strokeLinecap="round"
             />
-            <View style={styles.buttonGroup}>
-              <TouchableOpacity 
-                style={[styles.sendButton, (!input.trim() || isTypingResponse) && styles.sendButtonDisabled]} 
-                onPress={sendMessage}
-                disabled={!input.trim() || isTypingResponse}
-              >
-                <Send color="#0f1729" size={16} strokeWidth={2.5} />
-              </TouchableOpacity>
-            </View>
-          </View>
-          
-          <TouchableOpacity 
-            onPress={clearChat} 
-            activeOpacity={0.7} 
-            style={styles.clearConversationTouch}
-          >
-            <Text style={styles.clearConversationText}>Clear Chat</Text>
-          </TouchableOpacity>
+
+            <Circle cx="74" cy="7" r="9" fill={stroke} fillOpacity="0.12" />
+            <Circle cx="74" cy="7" r="6.5" fill={stroke} opacity={isThinking ? 0.6 : 1} />
+            <Circle cx="74" cy="7" r="3" fill="white" opacity="0.9" />
+
+            <Rect
+              x="18"
+              y="34"
+              width="112"
+              height="76"
+              rx="26"
+              fill={stroke}
+              fillOpacity="0.07"
+            />
+
+            <Rect
+              x="20"
+              y="36"
+              width="108"
+              height="74"
+              rx="24"
+              fill="url(#headGrad)"
+              stroke={stroke}
+              strokeWidth="1.8"
+            />
+
+            <Rect
+              x="30"
+              y="38"
+              width="88"
+              height="12"
+              rx="8"
+              fill="white"
+              fillOpacity="0.04"
+            />
+
+            <Circle cx="52" cy="66" r="16" fill={bodyDark} />
+            <Circle
+              cx="52"
+              cy="66"
+              r="13"
+              fill="#0a1220"
+              stroke={accentBlue}
+              strokeWidth="1.2"
+              strokeOpacity="0.5"
+            />
+
+            <G origin="52, 66" scaleY={eyeScaleY}>
+              <Circle cx="52" cy="66" r="9" fill={eyeColor} />
+              <Circle cx="55" cy={isThinking || isPetted ? "61" : "63"} r="3.5" fill="white" fillOpacity="0.9" />
+              <Circle cx="52" cy="66" r="9" fill={eyeColor} fillOpacity="0.3" />
+            </G>
+
+            <Circle cx="96" cy="66" r="16" fill={bodyDark} />
+            <Circle
+              cx="96"
+              cy="66"
+              r="13"
+              fill="#0a1220"
+              stroke={accentBlue}
+              strokeWidth="1.2"
+              strokeOpacity="0.5"
+            />
+
+            <G origin="96, 66" scaleY={eyeScaleY}>
+              <Circle cx="96" cy="66" r="9" fill={eyeColor} />
+              <Circle cx="99" cy={isThinking || isPetted ? "61" : "63"} r="3.5" fill="white" fillOpacity="0.9" />
+              <Circle cx="96" cy="66" r="9" fill={eyeColor} fillOpacity="0.3" />
+            </G>
+
+            {isThinking ? (
+              <>
+                <Rect
+                  x="52"
+                  y="88"
+                  width="44"
+                  height="8"
+                  rx="4"
+                  fill="#0a1220"
+                  stroke="#334155"
+                  strokeWidth="1"
+                />
+
+                <Rect x="54" y="90" width="10" height="4" rx="2" fill={stroke} fillOpacity="0.6" />
+                <Rect x="67" y="90" width="10" height="4" rx="2" fill={stroke} fillOpacity="0.3" />
+                <Rect x="80" y="90" width="10" height="4" rx="2" fill={stroke} fillOpacity="0.15" />
+              </>
+            ) : (
+              <Path
+                d={mouthCurve}
+                stroke={eyeColor}
+                strokeWidth={isPetted ? "3.5" : "2.8"}
+                fill="none"
+                strokeLinecap="round"
+              />
+            )}
+
+            <Rect
+              x="5"
+              y="54"
+              width="18"
+              height="30"
+              rx="9"
+              fill="url(#shoulderShine)"
+              stroke={stroke}
+              strokeWidth="1.5"
+            />
+
+            <Circle cx="14" cy="69" r="4.5" fill={accentBlue} fillOpacity="0.9" />
+            <Circle cx="14" cy="69" r="2" fill="white" fillOpacity="0.7" />
+
+            <Rect
+              x="125"
+              y="54"
+              width="18"
+              height="30"
+              rx="9"
+              fill="url(#shoulderShine)"
+              stroke={stroke}
+              strokeWidth="1.5"
+            />
+
+            <Circle cx="136" cy="69" r="4.5" fill={accentBlue} fillOpacity="0.9" />
+            <Circle cx="136" cy="69" r="2" fill="white" fillOpacity="0.7" />
+
+            <Rect
+              x="62"
+              y="110"
+              width="24"
+              height="12"
+              rx="5"
+              fill={bodyMid}
+              stroke={stroke}
+              strokeWidth="1.2"
+            />
+
+            <Line
+              x1="68"
+              y1="113"
+              x2="80"
+              y2="113"
+              stroke={stroke}
+              strokeWidth="1"
+              strokeOpacity="0.4"
+              strokeLinecap="round"
+            />
+
+            <Line
+              x1="68"
+              y1="117"
+              x2="80"
+              y2="117"
+              stroke={accentBlue}
+              strokeWidth="0.8"
+              strokeOpacity="0.4"
+              strokeLinecap="round"
+            />
+
+            <Rect
+              x="22"
+              y="121"
+              width="104"
+              height="48"
+              rx="16"
+              fill={stroke}
+              fillOpacity="0.05"
+            />
+
+            <Rect
+              x="24"
+              y="123"
+              width="100"
+              height="46"
+              rx="15"
+              fill="url(#bodyGrad)"
+              stroke={stroke}
+              strokeWidth="1.8"
+            />
+
+            <Rect
+              x="34"
+              y="131"
+              width="80"
+              height="30"
+              rx="9"
+              fill="url(#panelGrad)"
+              stroke={accentBlue}
+              strokeWidth="0.8"
+              strokeOpacity="0.4"
+            />
+
+            <Circle
+              cx="74"
+              cy="146"
+              r="11"
+              fill={bodyDark}
+              stroke={eyeColor}
+              strokeWidth="1.5"
+            />
+
+            <Circle cx="74" cy="146" r="7" fill={eyeColor} fillOpacity="0.15" />
+            <Circle cx="74" cy="146" r="5" fill={eyeColor} />
+            <Circle cx="71.5" cy="143.5" r="1.8" fill="white" fillOpacity="0.75" />
+
+            <Rect
+              x="38"
+              y="134"
+              width="14"
+              height="8"
+              rx="3"
+              fill={bodyDark}
+              stroke={stroke}
+              strokeWidth="0.8"
+            />
+
+            <Circle cx="42" cy="138" r="2.2" fill={stroke} fillOpacity="0.9" />
+            <Circle cx="48" cy="138" r="2.2" fill={accentBlue} fillOpacity="0.6" />
+
+            <Rect
+              x="96"
+              y="134"
+              width="14"
+              height="8"
+              rx="3"
+              fill={bodyDark}
+              stroke={accentBlue}
+              strokeWidth="0.8"
+            />
+
+            <Circle cx="100" cy="138" r="2.2" fill={accentBlue} fillOpacity="0.9" />
+            <Circle cx="106" cy="138" r="2.2" fill={stroke} fillOpacity="0.5" />
+
+            <Line
+              x1="40"
+              y1="152"
+              x2="58"
+              y2="152"
+              stroke={stroke}
+              strokeWidth="1"
+              strokeOpacity="0.3"
+              strokeLinecap="round"
+            />
+
+            <Line
+              x1="63"
+              y1="152"
+              x2="85"
+              y2="152"
+              stroke={accentBlue}
+              strokeWidth="0.8"
+              strokeOpacity="0.3"
+              strokeLinecap="round"
+            />
+
+            <Line
+              x1="90"
+              y1="152"
+              x2="108"
+              y2="152"
+              stroke={stroke}
+              strokeWidth="1"
+              strokeOpacity="0.3"
+              strokeLinecap="round"
+            />
+          </Svg>
         </View>
-      </KeyboardAvoidingView>
-
-      {settingsVisible && (
-        <TouchableWithoutFeedback onPress={() => toggleSettings(false)}>
-          <View style={styles.overlay} />
-        </TouchableWithoutFeedback>
-      )}
-
-      <Animated.View 
-        style={[
-          styles.settingsSheet, 
-          { transform: [{ translateY: slideAnim }] }
-        ]}
-      >
-        <View {...panResponder.panHandlers}>
-          <View style={styles.dragHandleContainer}>
-            <View style={styles.dragHandle} />
-          </View>
-
-          <View style={styles.settingsHeader}>
-            <Text style={styles.settingsTitle}>PERSONAL PREFERENCES</Text>
-            <TouchableOpacity onPress={() => toggleSettings(false)} style={styles.closeButton}>
-              <X color="#4b5563" size={20} />
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        <ScrollView 
-          showsVerticalScrollIndicator={false}
-          bounces={false}
-          overScrollMode="never"
-          contentContainerStyle={styles.settingsScrollContent}
-        >
-          {renderSelectionRow(
-            'QUANTITATIVE MODEL', 
-            ['Enabled', 'Disabled'], 
-            usePersonalizedInfo ? 'Enabled' : 'Disabled', 
-            (val) => setUsePersonalizedInfo(val === 'Enabled')
-          )}
-
-          {usePersonalizedInfo && (
-            <>
-              {renderSelectionRow(
-                'INVESTMENT HORIZON', 
-                horizonOptions, 
-                horizon, 
-                setHorizon
-              )}
-
-              {renderSelectionRow(
-                'RISK TOLERANCE', 
-                ['Conservative', 'Balanced', 'Aggressive'], 
-                risk, 
-                setRisk
-              )}
-
-              {renderAssetSelectionRow(
-                'TARGET ASSETS', 
-                availableAssets, 
-                asset, 
-                setAsset
-              )}
-            </>
-          )}
-        </ScrollView>
       </Animated.View>
+    </TouchableWithoutFeedback>
+  );
+}
 
-      <BottomNav />
+export function MessageBubble({ message }) {
+  const isUser = message.role === 'user';
+
+  const opacityAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(12)).current;
+
+  useEffect(() => {
+    Animated.parallel([
+      Animated.timing(opacityAnim, {
+        toValue: 1,
+        duration: 250,
+        useNativeDriver: true
+      }),
+      Animated.timing(slideAnim, {
+        toValue: 0,
+        duration: 250,
+        useNativeDriver: true
+      })
+    ]).start();
+  }, [opacityAnim, slideAnim]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.messageRow,
+        isUser ? styles.messageRowUser : styles.messageRowBot,
+        {
+          opacity: opacityAnim,
+          transform: [{ translateY: slideAnim }]
+        }
+      ]}
+    >
+      <View style={[styles.bubble, isUser ? styles.bubbleUser : styles.bubbleBot]}>
+        <Text style={isUser ? styles.textUser : styles.textBot}>
+          {message.content}
+        </Text>
+      </View>
+    </Animated.View>
+  );
+}
+
+export function TypingDots() {
+  const dot1 = useRef(new Animated.Value(0)).current;
+  const dot2 = useRef(new Animated.Value(0)).current;
+  const dot3 = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animateDot = (anim, delay) => {
+      const loop = Animated.loop(
+        Animated.sequence([
+          Animated.delay(delay),
+          Animated.timing(anim, {
+            toValue: -5,
+            duration: 300,
+            useNativeDriver: true
+          }),
+          Animated.timing(anim, {
+            toValue: 0,
+            duration: 300,
+            useNativeDriver: true
+          }),
+          Animated.delay(600 - delay)
+        ])
+      );
+      loop.start();
+      return loop;
+    };
+
+    const loop1 = animateDot(dot1, 0);
+    const loop2 = animateDot(dot2, 150);
+    const loop3 = animateDot(dot3, 300);
+
+    return () => {
+      loop1.stop();
+      loop2.stop();
+      loop3.stop();
+    };
+  }, [dot1, dot2, dot3]);
+
+  return (
+    <View style={styles.typingDotsContainer}>
+      <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot1 }] }]} />
+      <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot2 }] }]} />
+      <Animated.View style={[styles.typingDot, { transform: [{ translateY: dot3 }] }]} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  mainWrapper: {
-    flex: 1,
-    backgroundColor: '#0f1729',
-  },
-  container: {
-    flex: 1,
-  },
-  header: {
+  messageRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingTop: 60,
-    paddingBottom: 24,
-    zIndex: 20,
-    backgroundColor: '#0f1729',
+    width: '100%',
+    marginBottom: 12,
   },
-  leftControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+
+  messageRowUser: {
+    justifyContent: 'flex-end'
   },
-  prefsButton: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 12,
-    backgroundColor: '#1a2332',
-    borderWidth: 1,
-    borderColor: 'rgba(212, 255, 0, 0.15)',
+
+  messageRowBot: {
+    justifyContent: 'flex-start'
   },
-  prefsButtonText: {
-    color: '#d4ff00',
-    fontSize: 10,
-    fontWeight: '700',
-    letterSpacing: 1.5,
-  },
-  headerTextContainer: {
-    alignItems: 'flex-end',
-  },
-  headerTitle: {
-    color: '#d4ff00',
-    fontSize: Platform.select({ios: 10, android: 8}),
-    letterSpacing: 2,
-    textTransform: 'uppercase',
-  },
-  headerName: {
-    color: 'white',
-    marginTop: 2,
-    fontWeight: 'bold',
-    letterSpacing: 1.1
-  },
-  messagesContainer: {
-    flex: 1,
-  },
-  mascotDivider: {
-    height: 1,
-    backgroundColor: '#d4ff00',
-    opacity: 0.25,                  
-    marginHorizontal: 24,           
-  },
-  scrollContent: {
-    paddingHorizontal: 20,
-    paddingBottom: 20, 
-    paddingTop: 10, 
-  },
-  messageGroup: {
-    marginTop: 15, 
-    marginBottom: 4,
-    position: 'relative',
-  },
-  typingIndicator: {
-    alignSelf: 'flex-start',
-    marginLeft: 10,
-  },
-  inputArea: {
-    paddingHorizontal: 20,
-    paddingBottom: Platform.OS === 'ios' ? 40 : 30, 
-    backgroundColor: '#0f1729',
-    zIndex: 20,
-  },
-  inputContainer: {
-    backgroundColor: '#1a2332',
-    borderRadius: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
+
+  bubble: {
+    maxWidth: '82%',
     paddingHorizontal: 16,
     paddingVertical: 12,
+    borderRadius: 16,
+  },
+
+  bubbleUser: {
+    backgroundColor: '#d4ff00',
+    borderBottomRightRadius: 4,
+  },
+
+  bubbleBot: {
+    backgroundColor: '#1a2332',
+    borderBottomLeftRadius: 4,
     borderColor: 'rgba(212, 255, 0, 0.1)',
     borderWidth: 1,
   },
-  input: {
-    flex: 1,
-    color: 'white',
-    fontSize: 14,
-    padding: 0,
-  },
-  buttonGroup: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sendButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#d4ff00',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sendButtonDisabled: {
-    opacity: 0.3,
-  },
-  clearConversationTouch: {
-    paddingTop: 12,
-    alignItems: 'center',
-  },
-  clearConversationText: {
-    color: '#d4ff00', 
-    fontSize: 11,
-    letterSpacing: 1.4,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(15, 23, 41, 0.7)',
-    zIndex: 30,
-  },
-  settingsSheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: '#151d2a',
-    borderTopLeftRadius: 60,
-    borderTopRightRadius: 60,
-    padding: 24,
-    paddingTop: 12,
-    zIndex: 40,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -5 },
-    shadowOpacity: 0.5,
-    shadowRadius: 15,
-    elevation: 25,
-    maxHeight: SCREEN_HEIGHT * 0.75,
-  },
-  settingsScrollContent: {
-    paddingBottom: Platform.OS === 'ios' ? 50 : 30,
-  },
-  dragHandleContainer: {
-    width: '100%',
-    alignItems: 'center',
-    marginBottom: 16,
-    paddingVertical: 8,
-  },
-  dragHandle: {
-    width: 44,
-    height: 5,
-    backgroundColor: '#334155',
-    borderRadius: 3,
-  },
-  settingsHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 28,
-  },
-  settingsTitle: {
-    color: '#4b5563',
-    fontSize: 12,
-    letterSpacing: 1.5,
-    fontWeight: 'bold',
-  },
-  closeButton: {
-    padding: 4,
-  },
-  settingsRow: {
-    marginBottom: 28,
-  },
-  settingsLabel: {
-    color: '#64748b',
-    fontSize: 11,
-    letterSpacing: 1.5,
-    marginBottom: 14,
-    textTransform: 'uppercase',
-    fontWeight: '600',
-  },
-  optionsContainer: {
-    flexDirection: 'row',
-    gap: 12,
-    paddingRight: 20,
-  },
-  optionButton: {
-    paddingVertical: 10,
-    paddingHorizontal: 18,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    backgroundColor: '#1e293b',
-    marginRight: 10,
-  },
-  optionAssetButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.08)',
-    backgroundColor: '#1e293b',
-    marginRight: 10,
-  },
-  assetIcon: {
-    width: 20,
-    height: 20,
-    marginRight: 8,
-    borderRadius: 10,
-  },
-  optionButtonSelected: {
-    backgroundColor: '#d4ff00',
-    borderColor: '#d4ff00',
-    shadowColor: '#d4ff00',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.4,
-    shadowRadius: 3,
-    elevation: 8,
-  },
-  optionText: {
-    color: '#94a3b8',
-    fontSize: 14,
-    fontWeight: '500',
-  },
-  optionTextSelected: {
+
+  textUser: {
     color: '#0f1729',
-    fontWeight: '700',
+    fontSize: 14,
+    lineHeight: 20
+  },
+
+  textBot: {
+    color: '#e5e7eb',
+    fontSize: 14,
+    lineHeight: 20
+  },
+
+  typingDotsContainer: {
+    backgroundColor: '#1a2332',
+    borderColor: 'rgba(212, 255, 0, 0.1)',
+    borderWidth: 1,
+    borderRadius: 16,
+    borderBottomLeftRadius: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    gap: 6,
+    alignItems: 'center',
+  },
+
+  typingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#d4ff00',
   },
 });
