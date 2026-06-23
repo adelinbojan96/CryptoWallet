@@ -8,16 +8,12 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
-        migrations.AlterField(
-            model_name='userprofile',
-            name='wallet_address',
-            field=models.TextField(blank=True, null=True),
-        ),
-        migrations.AlterField(
-            model_name='userprofile',
-            name='public_key',
-            field=models.TextField(blank=True, null=True),
-        ),
+        # Only add the column the model gained. The previous AlterField on
+        # public_key was invalid (0001 never created that field in the migration
+        # state, so `migrate` crashed building this migration), and the
+        # wallet_address AlterField was redundant — the live column already holds
+        # Fernet ciphertext. Adding a nullable unique column is safe on a
+        # populated table (existing rows get NULL; Postgres allows many NULLs).
         migrations.AddField(
             model_name='userprofile',
             name='wallet_hash',

@@ -32,19 +32,43 @@ class ConnectionManager:
             del self.active_connections[user_id]
             print(f"[WS] User {user_id} disconnected.", flush=True)
 
-    async def send_notification(self, user_id: int, message: dict):
+    async def send_notification(self, user_id: int, message: dict) -> bool:
         print(f"[WS] Attempting to route message to User {user_id}...", flush=True)
         if user_id in self.active_connections:
             try:
                 await self.active_connections[user_id].send_json(message)
                 print(f"[WS] SUCCESS: Message delivered to User {user_id}", flush=True)
+                return True
             except Exception as e:
                 print(f"[WS] FAILED: Could not send to User {user_id}: {e}", flush=True)
                 self.disconnect(user_id)
         else:
             print(f"[WS] DROPPED: User {user_id} is not connected on this node.", flush=True)
+        return False
 
 manager = ConnectionManager()
+
+# Shared Redis client (set in lifespan) used to persist/replay missed notifications.
+redis_client = None
+
+async def replay_pending(user_id: int, websocket):
+    """On (re)connect, flush any notifications that were queued while the user was
+    offline, then clear the queue so they are delivered exactly once."""
+    if redis_client is None:
+        return
+    key = f"pending_notifs:{user_id}"
+    try:
+        items = await redis_client.lrange(key, 0, -1)
+        if items:
+            await redis_client.delete(key)
+            for raw in items:
+                try:
+                    await websocket.send_json(json.loads(raw))
+                except Exception:
+                    pass
+            print(f"[WS] Replayed {len(items)} missed notification(s) to User {user_id}", flush=True)
+    except Exception as e:
+        print(f"[WS] Replay error for User {user_id}: {e}", flush=True)
 
 async def rabbit_listener():
     print("[RABBIT] Starting RabbitMQ listener...", flush=True)
@@ -76,7 +100,14 @@ async def rabbit_listener():
                             if not user_id and data.get("pending_id"):
                                 user_id = await redis_client.get(f"notif_route:{data['pending_id']}")
                             if user_id:
-                                await manager.send_notification(int(user_id), data)
+                                delivered = await manager.send_notification(int(user_id), data)
+                                # Delivered live -> drop the offline copy so the user
+                                # doesn't see it again when they next reconnect.
+                                if delivered and data.get("type") == "transfer_request":
+                                    try:
+                                        await redis_client.lrem(f"pending_notifs:{user_id}", 0, json.dumps(data))
+                                    except Exception as e:
+                                        print(f"[WS] queue cleanup error: {e}", flush=True)
         except Exception as e:
             print(f"[RABBIT] Connection failed, retrying in 5s: {e}", flush=True)
             await asyncio.sleep(5)
@@ -107,6 +138,8 @@ async def redis_listener():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global redis_client
+    redis_client = await aioredis.from_url(REDIS_URL, decode_responses=True)
     redis_task = asyncio.create_task(redis_listener())
     rabbit_task = asyncio.create_task(rabbit_listener())
 
@@ -119,6 +152,8 @@ app = FastAPI(lifespan=lifespan)
 @app.websocket("/ws/notifications/{user_id}")
 async def websocket_endpoint(websocket: WebSocket, user_id: int):
     await manager.connect(user_id, websocket)
+    # Deliver anything that arrived while this user was offline.
+    await replay_pending(user_id, websocket)
     try:
         while True:
             await websocket.receive_text()

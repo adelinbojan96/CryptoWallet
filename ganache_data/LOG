@@ -1,19 +1,11 @@
-2026/05/29-23:22:11.247887 7ff0eeffe6c0 Recovering log #296
-2026/05/29-23:22:11.248364 7ff0eeffe6c0 Level-0 table #298: started
-2026/05/29-23:22:11.249790 7ff0eeffe6c0 Level-0 table #298: 11523 bytes OK
-2026/05/29-23:22:11.252076 7ff0eeffe6c0 Delete type=0 #296
-2026/05/29-23:22:11.252110 7ff0eeffe6c0 Delete type=3 #294
-2026/05/29-23:22:11.252292 7ff0ed7fb6c0 Compacting 4@0 + 3@1 files
-2026/05/29-23:22:11.265209 7ff0ed7fb6c0 Generated table #300@0: 7399 keys, 2125545 bytes
-2026/05/29-23:22:11.275065 7ff0ed7fb6c0 Generated table #301@0: 7361 keys, 2123157 bytes
-2026/05/29-23:22:11.283992 7ff0ed7fb6c0 Generated table #302@0: 4788 keys, 2122693 bytes
-2026/05/29-23:22:11.285775 7ff0ed7fb6c0 Generated table #303@0: 279 keys, 308644 bytes
-2026/05/29-23:22:11.285781 7ff0ed7fb6c0 Compacted 4@0 + 3@1 files => 6680039 bytes
-2026/05/29-23:22:11.286423 7ff0ed7fb6c0 compacted to: files[ 0 4 0 0 0 0 0 ]
-2026/05/29-23:22:11.286459 7ff0ed7fb6c0 Delete type=2 #298
-2026/05/29-23:22:11.286512 7ff0ed7fb6c0 Delete type=2 #287
-2026/05/29-23:22:11.286754 7ff0ed7fb6c0 Delete type=2 #295
-2026/05/29-23:22:11.286778 7ff0ed7fb6c0 Delete type=2 #289
-2026/05/29-23:22:11.287059 7ff0ed7fb6c0 Delete type=2 #286
-2026/05/29-23:22:11.287267 7ff0ed7fb6c0 Delete type=2 #285
-2026/05/29-23:22:11.287367 7ff0ed7fb6c0 Delete type=2 #292
+2026/06/24-00:20:10.048890 7faac1bfe6c0 Recovering log #315
+2026/06/24-00:20:10.051155 7faac1bfe6c0 Level-0 table #321: started
+2026/06/24-00:20:10.054351 7faac1bfe6c0 Level-0 table #321: 631515 bytes OK
+2026/06/24-00:20:10.056153 7faac1bfe6c0 Delete type=0 #315
+2026/06/24-00:20:10.056202 7faac1bfe6c0 Delete type=3 #313
+2026/06/24-01:40:22.922928 7faabf3ff6c0 Level-0 table #324: started
+2026/06/24-01:40:22.981373 7faabf3ff6c0 Level-0 table #324: 3345392 bytes OK
+2026/06/24-01:40:22.984370 7faabf3ff6c0 Delete type=0 #322
+2026/06/24-01:43:14.603556 7faabf3ff6c0 Level-0 table #326: started
+2026/06/24-01:43:14.614858 7faabf3ff6c0 Level-0 table #326: 3348668 bytes OK
+2026/06/24-01:43:14.615746 7faabf3ff6c0 Delete type=0 #323

@@ -27,7 +27,6 @@ from .models import UserProfile, Contact
 from .serializers import RegisterSerializer, LoginSerializer
 
 from rest_framework_simplejwt.tokens import RefreshToken
-from pymongo import MongoClient
 from dotenv import load_dotenv
 import json
 
@@ -137,7 +136,21 @@ class ZkInitiateProxyView(APIView):
             rmq_transfer_payload = {
                 "type": "transfer_request",
                 "pending_id": pending_id,
+                # Recipient-encrypted transfer details. Safe to cross the fanout broker
+                # (only the recipient can decrypt); the frontend WS handler renders the
+                # notification only when encrypted_payload + pending_id are both present.
+                "encrypted_payload": payload.get("encrypted_payload"),
             }
+            # Persist for offline delivery: mobile sockets close when the app is
+            # backgrounded, and the broker drops messages for users not currently
+            # connected. The notifications-service replays this list on (re)connect.
+            try:
+                queue_key = f"pending_notifs:{profile.user.id}"
+                _redis.rpush(queue_key, json.dumps(rmq_transfer_payload))
+                _redis.expire(queue_key, 7 * 24 * 3600)
+            except Exception as e:
+                print(f"pending notif enqueue error: {e}")
+
             publish_to_rabbitmq("notifications_exchange", rmq_transfer_payload)
 
             if profile.expo_push_token:
@@ -329,24 +342,28 @@ class VerifyEmailView(APIView):
             while next_id in existing_ids:
                 next_id += 1
 
-            user = User.objects.create_user(
-                id=next_id,
-                username=user_data['username'],
-                password=user_data['password'],
-                email=dummy_auth_email
-            )
-            user.is_active = True
-            user.save()
+            # Atomic: if profile population fails, the User creation rolls back
+            # too, so we never leave an orphaned User with an empty profile.
+            with transaction.atomic():
+                user = User.objects.create_user(
+                    id=next_id,
+                    username=user_data['username'],
+                    password=user_data['password'],
+                    email=dummy_auth_email
+                )
+                user.is_active = True
+                user.save()
 
-            profile = user.profile
-            profile.email = encrypted_email
-            profile.email_hash = hashed_email
-            profile.wallet_address = encrypt_val(user_data.get('wallet_address', ''))
-            profile.wallet_hash = hash_val(user_data.get('wallet_address', ''))
-            profile.public_key = encrypt_val(user_data.get('public_key', ''))
-            profile.is_email_verified = True
-            profile.save()
+                profile = UserProfile.objects.get(user=user)
+                profile.email = encrypted_email
+                profile.email_hash = hashed_email
+                profile.wallet_address = encrypt_val(user_data.get('wallet_address', ''))
+                profile.wallet_hash = hash_val(user_data.get('wallet_address', ''))
+                profile.public_key = encrypt_val(user_data.get('public_key', ''))
+                profile.is_email_verified = True
+                profile.save()
 
+            # Non-fatal, runs only after the signup is committed.
             try:
                 res = _http.post(f"{ZK_SERVICE_URL}/register-empty/", json={
                     "public_key": profile.public_key,
@@ -386,7 +403,10 @@ class CheckVerificationStatusView(APIView):
 
         try:
             user = User.objects.get(username=username)
-            return Response({"verified": True}, status=200)
+            # Verified only when the profile is actually populated — never report
+            # success for a half-registered account.
+            verified = UserProfile.objects.filter(user=user, is_email_verified=True).exists()
+            return Response({"verified": verified}, status=200)
         except User.DoesNotExist:
             return Response({"verified": False}, status=200)
 

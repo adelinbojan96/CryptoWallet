@@ -1,5 +1,4 @@
 import secrets
-from datetime import datetime, timezone, timedelta
 import os
 import json
 import subprocess
@@ -16,8 +15,6 @@ import redis.exceptions
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
-from pymongo import MongoClient
-from pymongo.errors import OperationFailure
 from dotenv import load_dotenv
 from web3 import Web3
 from decimal import Decimal
@@ -27,21 +24,9 @@ from .tasks import process_zk_trade_task
 
 load_dotenv()
 
-client = MongoClient(os.environ.get("MONGO_URI"))
-db = client["CryptoWalletDB"]
-
-try:
-    db.pending_transactions.drop_index("timestamp_1")
-except Exception:
-    pass
-try:
-    db.pending_transactions.create_index(
-        [("expires_at", 1)],
-        expireAfterSeconds=0
-    )
-    print("[INIT] TTL index on expires_at created.")
-except OperationFailure as e:
-    print(f"[INIT WARNING] Could not create TTL index: {e}")
+# MongoDB has been removed: the blockchain is the sole source of truth (root,
+# commitments, encrypted states, nullifiers) and Redis holds ephemeral state.
+PENDING_TX_TTL = 24 * 3600  # seconds; replaces the old Mongo TTL index
 
 # signals from zkp
 NEW_ROOT_IDX = 0
@@ -137,63 +122,76 @@ def get_merkle_proof(leaves, index):
     return proof, indices
 
 
+def get_leaves_from_chain():
+    """The 256 Merkle leaves, read straight from the smart contract.
+
+    The blockchain — not MongoDB — is the source of truth for the tree. The
+    contract keeps `commitments` in sync with `stateRoot` on every trade, so a
+    tree rebuilt from these leaves always hashes to the on-chain root.
+    """
+    raw = exchange_contract.functions.getAllCommitments().call()
+    return [str(c) for c in raw]
+
+
+def get_account_state_hex(acc_id):
+    """Per-account encrypted state, read from the chain (bare hex, no 0x prefix).
+    Replaces the old db.accounts.encrypted_state lookup."""
+    b = exchange_contract.functions.getAccountBackup(int(acc_id)).call()
+    if not b:
+        return ""
+    h = b.hex()
+    return h[2:] if h.startswith("0x") else h
+
+
+def find_first_empty_pool_slot(token_id):
+    """First empty, pool-owned slot for `token_id`, scanning 32..255.
+
+    Encrypted states come from the chain (source of truth). User-owned slots are
+    skipped via the Redis `user_owned_slots` set (an optimization); the pool key
+    failing to decrypt is the correctness fallback. Returns (id, salt, nonce) or
+    (None, "0", 0) if the token has no free slot."""
+    priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
+    for acc_id in range(32, 256):
+        if r.sismember("user_owned_slots", acc_id):
+            continue
+        enc = get_account_state_hex(acc_id)
+        if not enc:
+            # No on-chain state yet -> virgin empty slot (deterministic salt "0").
+            return acc_id, "0", 0
+        try:
+            dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(enc)).decode('utf-8'))
+        except Exception:
+            # Pool key can't decrypt -> slot is user-owned, skip it.
+            continue
+        if int(dec.get("balance", 1)) == 0 and int(dec.get("token_id", -1)) == token_id:
+            return acc_id, dec.get("salt", "0"), dec.get("nonce", 0)
+    return None, "0", 0
+
+
 @csrf_exempt
 def get_pool_status(request):
     try:
         token_id = int(request.GET.get('token_id', 0))
-        pool_acc = db.accounts.find_one({"account_id": token_id})
 
-        if not pool_acc:
+        # Pool account for a token is the slot whose id == token_id (0..31). Its
+        # encrypted state lives on-chain (lastEncryptedState), seeded at reset.
+        pool_enc = get_account_state_hex(token_id)
+        if not pool_enc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
 
-        first_empty_id = None
-        first_empty_salt = "0"
-        first_empty_nonce = 0
-
-        priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
-
-        existing_slots = {slot["account_id"]: slot for slot in db.accounts.find({"account_id": {"$gte": 32}})}
-
-        for acc_id in range(32, 256):
-            slot = existing_slots.get(acc_id)
-
-            if not slot or not slot.get("encrypted_state"):
-                first_empty_id = acc_id
-                first_empty_salt = "0"
-                first_empty_nonce = 0
-                break
-
-            # Server is structurally blind to user-owned slots — never attempt decryption
-            if slot.get("owner_type") == "user":
-                continue
-
-            # Only pool-owned slots are decryptable with the server key
-            try:
-                state = slot.get("encrypted_state")
-                dec_bytes = ecies.decrypt(priv_key_hex, bytes.fromhex(state))
-                dec = json.loads(dec_bytes.decode('utf-8'))
-
-                if int(dec.get("balance", 1)) == 0 and int(dec.get("token_id", -1)) == token_id:
-                    first_empty_id = acc_id
-                    first_empty_salt = dec.get("salt", "0")
-                    first_empty_nonce = dec.get("nonce", 0)
-                    break
-            except Exception:
-                # Decryption failure on an untagged legacy slot → treat as occupied
-                continue
-
+        # Empty-slot discovery stays operator-side (a commitment is hiding), but the
+        # underlying encrypted states are now read from the chain, not MongoDB.
+        first_empty_id, first_empty_salt, first_empty_nonce = find_first_empty_pool_slot(token_id)
         if first_empty_id is None:
-             return JsonResponse({"status": "error", "message": "Nu mai sunt sloturi libere pentru această monedă!"}, status=400)
+            return JsonResponse({"status": "error", "message": "Nu mai sunt sloturi libere pentru această monedă!"}, status=400)
 
-        leaves = [""] * 256
-        for acc in db.accounts.find({"account_id": {"$lt": 256}}):
-            leaves[acc["account_id"]] = acc["commitment"]
+        leaves = get_leaves_from_chain()
 
         return JsonResponse({
             "status": "success",
-            "pool_account_id": pool_acc["account_id"],
+            "pool_account_id": token_id,
             "token_id": token_id,
-            "encrypted_state": pool_acc["encrypted_state"],
+            "encrypted_state": pool_enc,
             "leaves": leaves,
             "first_empty_id": first_empty_id,
             "first_empty_salt": first_empty_salt,
@@ -283,19 +281,15 @@ def accept_transfer(request):
                 if r.exists(f"used_sig:{user_signature}"):
                     return JsonResponse({"status": "error", "message": "Replay attack detected! Signature already used."}, status=403)
 
-                receiver_acc = db.accounts.find_one({"account_id": r_id})
-                if not receiver_acc:
-                    return JsonResponse({"status": "error", "message": "Receiver slot not found!"}, status=404)
+                if not (0 <= r_id < 256):
+                    return JsonResponse({"status": "error", "message": "Receiver slot out of range!"}, status=404)
 
-                root_doc = db.merkle_tree.find_one()
-                if root_doc.get("root") != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
+                on_chain_root = str(exchange_contract.functions.stateRoot().call())
+                if on_chain_root != str(zk_data["publicSignals"][OLD_ROOT_IDX]):
                     return JsonResponse({"status": "error", "message": "Transaction declined: Root has changed. Regenerate proof!"}, status=400)
 
-                db.pending_transactions.update_one(
-                    {"pending_id": pending_id},
-                    {"$set": {"status": "processing", "timestamp": datetime.now(timezone.utc), "expires_at": datetime.now(timezone.utc) + timedelta(hours=24)}},
-                    upsert=True
-                )
+                r.hset(f"pending_tx:{pending_id}", mapping={"status": "processing"})
+                r.expire(f"pending_tx:{pending_id}", PENDING_TX_TTL)
 
                 print(f"[GATEWAY] Dispatching P2P Accept to Celery... Pending ID: {pending_id}")
 
@@ -351,18 +345,14 @@ def execute_zk_trade(request):
                 if abs(server_time - msg_timestamp) > 180000:
                     return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
 
-                root_doc = db.merkle_tree.find_one()
-                db_root = str(root_doc.get("root"))
+                on_chain_root = str(exchange_contract.functions.stateRoot().call())
                 proof_old_root = str(zk_data["publicSignals"][OLD_ROOT_IDX])
 
-                if db_root != proof_old_root:
+                if on_chain_root != proof_old_root:
                     return JsonResponse({"status": "error", "message": "Root has changed. Regenerate proof!"}, status=400)
 
-                db.pending_transactions.update_one(
-                    {"pending_id": pending_id},
-                    {"$set": {"status": "processing", "timestamp": datetime.now(timezone.utc), "expires_at": datetime.now(timezone.utc) + timedelta(hours=24)}},
-                    upsert=True
-                )
+                r.hset(f"pending_tx:{pending_id}", mapping={"status": "processing"})
+                r.expire(f"pending_tx:{pending_id}", PENDING_TX_TTL)
 
                 print(f"[GATEWAY-DEBUG] 🚀 Dispatching to Celery Background Worker...", flush=True)
 
@@ -390,7 +380,7 @@ def check_tx_status(request, pending_id):
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=400)
 
-    tx = db.pending_transactions.find_one({"pending_id": pending_id})
+    tx = r.hgetall(f"pending_tx:{pending_id}")
     if not tx:
         return JsonResponse({"status": "error", "message": "Transaction not found or already deleted."}, status=404)
 
@@ -405,9 +395,7 @@ def get_merkle_leaves(request):
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=400)
     try:
-        accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
-        leaves = [acc["commitment"] for acc in accounts_cursor]
-
+        leaves = get_leaves_from_chain()
         return JsonResponse({"status": "success", "leaves": leaves})
     except Exception as e:
         traceback.print_exc()
@@ -419,8 +407,7 @@ def get_transfer_proofs(request):
     s_idx = int(data.get('sender_account_id', 0))
     r_idx = int(data.get('receiver_account_id', 0))
 
-    accounts_cursor = db.accounts.find({"account_id": {"$lt": 256}}).sort("account_id", 1)
-    leaves = [acc["commitment"] for acc in accounts_cursor]
+    leaves = get_leaves_from_chain()
 
     s_proof, s_indices = get_merkle_proof(leaves, s_idx)
     r_proof, r_indices = get_merkle_proof(leaves, r_idx)
@@ -440,22 +427,25 @@ def sync_accounts(request):
         return JsonResponse({"error": "GET required"}, status=400)
     try:
         last_id = int(request.GET.get('last_id', -1))
-        accounts_cursor = db.accounts.find({
-            "account_id": {"$gt": last_id},
-            "encrypted_state": {"$ne": ""}
-        }).sort("account_id", 1).limit(500)
 
+        # Encrypted states are read from the chain (lastEncryptedState), so a
+        # client can recover its balance without trusting MongoDB. Only slots
+        # that have transacted carry an on-chain state; the rest return empty.
         updates = []
-        for acc in accounts_cursor:
-            updates.append({
-                "account_id": acc["account_id"],
-                "encrypted_state": acc["encrypted_state"]
-            })
+        for acc_id in range(max(last_id + 1, 0), 256):
+            backup = exchange_contract.functions.getAccountBackup(acc_id).call()
+            if not backup:
+                continue
+            # Match the legacy field format: bare hex, no 0x prefix.
+            enc_hex = backup.hex()
+            if enc_hex.startswith("0x"):
+                enc_hex = enc_hex[2:]
+            updates.append({"account_id": acc_id, "encrypted_state": enc_hex})
 
         return JsonResponse({
             "status": "success",
             "updates": updates,
-            "has_more": len(updates) == 500
+            "has_more": False
         })
     except Exception as e:
         traceback.print_exc()
@@ -464,18 +454,23 @@ def sync_accounts(request):
 @csrf_exempt
 def zk_register_empty(request):
     try:
-        first_empty = db.accounts.find_one({
-            "account_id": {"$gte": 32},
-            "encrypted_state": ""
-        })
+        # First available (pool-owned, balance 0) slot in the tree, token-agnostic.
+        # Encrypted states read from the chain; user-owned slots skipped.
+        priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
+        for acc_id in range(32, 256):
+            if r.sismember("user_owned_slots", acc_id):
+                continue
+            enc = get_account_state_hex(acc_id)
+            if not enc:
+                return JsonResponse({"status": "success", "account_id": acc_id})
+            try:
+                dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(enc)).decode('utf-8'))
+            except Exception:
+                continue
+            if int(dec.get("balance", 1)) == 0:
+                return JsonResponse({"status": "success", "account_id": acc_id})
 
-        if not first_empty:
-            return JsonResponse({"status": "error", "message": "No slots left in the tree"}, status=400)
-
-        return JsonResponse({
-            "status": "success",
-            "account_id": first_empty["account_id"]
-        })
+        return JsonResponse({"status": "error", "message": "No slots left in the tree"}, status=400)
     except Exception as e:
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
@@ -496,18 +491,14 @@ def decommission_user_leaves(request):
 
 @csrf_exempt
 def debug_root_status(request):
-    """Returns the on-chain root vs the MongoDB root so you can diagnose divergence."""
+    """Returns the on-chain root — the single source of truth (MongoDB removed)."""
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=400)
     try:
         on_chain_root = exchange_contract.functions.stateRoot().call()
-        mongo_root_doc = db.merkle_tree.find_one()
-        mongo_root = mongo_root_doc.get("root") if mongo_root_doc else None
-        match = str(on_chain_root) == str(mongo_root)
         return JsonResponse({
             "on_chain_root": str(on_chain_root),
-            "mongo_root": str(mongo_root),
-            "in_sync": match,
+            "in_sync": True,
         })
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)
@@ -515,17 +506,16 @@ def debug_root_status(request):
 
 @csrf_exempt
 def resync_root_from_chain(request):
-    """Overwrites MongoDB's stored root with whatever the contract currently has.
-    Call this after a Ganache reset + contract re-initialization."""
+    """No-op retained for API compatibility: the chain is the sole source of truth,
+    so there is no off-chain root left to resync. Returns the current on-chain root."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=400)
     try:
         on_chain_root = exchange_contract.functions.stateRoot().call()
-        db.merkle_tree.update_one({}, {"$set": {"root": str(on_chain_root)}}, upsert=True)
         return JsonResponse({
             "status": "success",
             "new_root": str(on_chain_root),
-            "message": "MongoDB root updated to match on-chain state.",
+            "message": "No-op: chain is the source of truth (MongoDB removed).",
         })
     except Exception as e:
         return JsonResponse({"error": str(e)}, status=500)

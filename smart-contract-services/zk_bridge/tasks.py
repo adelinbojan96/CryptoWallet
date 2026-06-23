@@ -1,14 +1,16 @@
 # tasks.py
 from celery import shared_task
 from celery.exceptions import MaxRetriesExceededError
-from pymongo import MongoClient
 import os
 import json
+import redis
 from web3 import Web3
 from web3.exceptions import TimeExhausted
 
-client = MongoClient(os.environ.get("MONGO_URI"))
-db = client["CryptoWalletDB"]
+# Chain is the source of truth; Redis holds ephemeral trade status + the
+# user-owned-slot set. (MongoDB removed.)
+r = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
+PENDING_TX_TTL = 24 * 3600
 
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
 private_key = os.environ.get("PRIVATE_KEY")
@@ -81,11 +83,17 @@ def submit_to_blockchain_local(proof, pub_signals, enc_sender, enc_receiver):
     return tx_receipt.hex()
 
 
+def _set_status(pending_id, **fields):
+    """Write ephemeral trade status to Redis (replaces db.pending_transactions)."""
+    key = f"pending_tx:{pending_id}"
+    r.hset(key, mapping={k: str(v) for k, v in fields.items()})
+    r.expire(key, PENDING_TX_TTL)
+
+
 @shared_task(bind=True, max_retries=10)
 def process_zk_trade_task(self, zk_data, pending_id):
-    pending_tx = db.pending_transactions.find_one({"pending_id": pending_id})
-    if pending_tx and pending_tx.get("status") == "success":
-        return f"Already done: {pending_tx.get('tx_hash')}"
+    if r.hget(f"pending_tx:{pending_id}", "status") == "success":
+        return f"Already done: {r.hget(f'pending_tx:{pending_id}', 'tx_hash')}"
 
     # Merkle slot IDs are embedded in the ZK data — no relational user IDs needed
     s_slot = int(zk_data.get("sender_account_id") or zk_data.get("s_id"))
@@ -99,28 +107,13 @@ def process_zk_trade_task(self, zk_data, pending_id):
             zk_data["enc_receiver"]
         )
 
-        db.accounts.update_one(
-            {"account_id": s_slot},
-            {"$set": {"commitment": str(zk_data["publicSignals"][3]), "encrypted_state": zk_data["enc_sender"], "owner_type": "user"}}
-        )
-        db.accounts.update_one(
-            {"account_id": r_slot},
-            {"$set": {"commitment": str(zk_data["publicSignals"][4]), "encrypted_state": zk_data["enc_receiver"], "owner_type": "user"}}
-        )
+        # The chain is the source of truth: executePrivateTrade already wrote the
+        # new commitments, root and encrypted states on-chain. We only record that
+        # these two slots are now user-owned, so the operator's empty-slot scan
+        # skips them (it can no longer decrypt them with the pool key anyway).
+        r.sadd("user_owned_slots", s_slot, r_slot)
 
-        if "enc_pool" in zk_data:
-            pool_comm = str(zk_data["publicSignals"][7]) if len(zk_data["publicSignals"]) > 7 else "0"
-            db.accounts.update_one(
-                {"account_id": int(zk_data.get("token_id", 0))},
-                {"$set": {"commitment": pool_comm, "encrypted_state": zk_data["enc_pool"]}}
-            )
-
-        db.merkle_tree.update_one({}, {"$set": {"root": str(zk_data["publicSignals"][0])}})
-
-        db.pending_transactions.update_one(
-            {"pending_id": pending_id},
-            {"$set": {"status": "success", "tx_hash": tx_hash}}
-        )
+        _set_status(pending_id, status="success", tx_hash=tx_hash)
 
         return tx_hash
 
@@ -129,29 +122,16 @@ def process_zk_trade_task(self, zk_data, pending_id):
 
         if _is_permanent_error(e):
             print(f"[TASK] Permanent error for {pending_id}: {error_str}")
-            db.pending_transactions.update_one(
-                {"pending_id": pending_id},
-                {"$set": {"status": "failed", "error": error_str}}
-            )
+            _set_status(pending_id, status="failed", error=error_str)
             return
 
         if self.request.retries >= self.max_retries:
             print(f"[TASK] Max retries exhausted for {pending_id}: {error_str}")
-            db.pending_transactions.update_one(
-                {"pending_id": pending_id},
-                {"$set": {"status": "failed", "error": error_str}}
-            )
+            _set_status(pending_id, status="failed", error=error_str)
             return
 
         countdown = min(5 * (2 ** self.request.retries), 120)
         print(f"[TASK] Transient error for {pending_id} (attempt {self.request.retries + 1}/{self.max_retries}), "
               f"retrying in {countdown}s: {error_str}")
-        db.pending_transactions.update_one(
-            {"pending_id": pending_id},
-            {"$set": {
-                "status": "processing",
-                "retry_count": self.request.retries + 1,
-                "last_error": error_str
-            }}
-        )
+        _set_status(pending_id, status="processing", retry_count=self.request.retries + 1, last_error=error_str)
         raise self.retry(exc=e, countdown=countdown)

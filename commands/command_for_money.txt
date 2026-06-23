@@ -1,1 +1,15 @@
-curl -X POST "http://localhost:8005/api/give-gift" -H "Content-Type: application/json" -d '{"account_id": 32, "public_key": "0x0401ce9a4dbb759eb12003db56e9221e285068b11de023e59da13930d0a192e956b4184b934e6ee5b3a7045cafecadd3254524a4df627db67f717d22cc8439bd7a"}'
+# Give 500 token-0 to a recipient.
+# account_id must be an EMPTY token-0 slot (acc_id % 32 == 0, acc_id >= 32): 32, 64, 96, 128, 160, 192, 224.
+# Address the recipient by wallet_address (resolved to their public key via the gateway DB):
+
+curl -X POST "http://localhost:8005/api/give-gift" \
+     -H "Content-Type: application/json" \
+     -d '{
+       "account_id": 32,
+       "wallet_address": "0x0AAD6216108577254A2725AbB969c1d514E4dC3e"
+     }'
+
+# Alternatively, pass the raw secp256k1 public key directly instead of wallet_address:
+# curl -X POST "http://localhost:8005/api/give-gift" \
+#      -H "Content-Type: application/json" \
+#      -d '{"account_id": 32, "public_key": "0x04..."}'

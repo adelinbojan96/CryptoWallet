@@ -175,31 +175,33 @@ export default function Login({ navigation }) {
                 </View>
 
                 <Modal visible={showImportModal} transparent={true} animationType="slide" onRequestClose={() => setShowImportModal(false)}>
-                    <View style={styles.modalOverlay}>
-                        <View style={styles.modalContent}>
-                            <Text style={styles.modalTitle}>DEVICE NOT RECOGNIZED</Text>
-                            <Text style={styles.modalText}>
-                                We couldn't find the private key on this device. To access your ZK-Rollup funds, please paste your backup private key below.
-                            </Text>
-                            <TextInput 
-                                style={styles.keyInput} 
-                                placeholder="0x..." 
-                                placeholderTextColor="#4A6A8A" 
-                                value={importedPrivateKey} 
-                                onChangeText={setImportedPrivateKey} 
-                                autoCapitalize="none" 
-                                multiline={true} 
-                            />
-                            <View style={styles.modalButtons}>
-                                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnNo]} onPress={() => { setShowImportModal(false); setImportedPrivateKey(''); setTempUserData(null); }}>
-                                    <Text style={styles.modalBtnTextWhite}>CANCEL</Text>
-                                </TouchableOpacity>
-                                <TouchableOpacity style={[styles.modalBtn, styles.modalBtnYes]} onPress={handleVerifyImport}>
-                                    <Text style={styles.modalBtnTextDark}>VERIFY</Text>
-                                </TouchableOpacity>
+                    <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+                        <View style={styles.modalOverlay}>
+                            <View style={styles.modalContent}>
+                                <Text style={styles.modalTitle}>DEVICE NOT RECOGNIZED</Text>
+                                <Text style={styles.modalText}>
+                                    We couldn't find the private key on this device. To access your ZK-Rollup funds, please paste your backup private key below.
+                                </Text>
+                                <TextInput 
+                                    style={styles.keyInput} 
+                                    placeholder="0x..." 
+                                    placeholderTextColor="#4A6A8A" 
+                                    value={importedPrivateKey} 
+                                    onChangeText={setImportedPrivateKey} 
+                                    autoCapitalize="none" 
+                                    multiline={true} 
+                                />
+                                <View style={styles.modalButtons}>
+                                    <TouchableOpacity style={[styles.modalBtn, styles.modalBtnNo]} onPress={() => { setShowImportModal(false); setImportedPrivateKey(''); setTempUserData(null); }}>
+                                        <Text style={styles.modalBtnTextWhite}>CANCEL</Text>
+                                    </TouchableOpacity>
+                                    <TouchableOpacity style={[styles.modalBtn, styles.modalBtnYes]} onPress={handleVerifyImport}>
+                                        <Text style={styles.modalBtnTextDark}>VERIFY</Text>
+                                    </TouchableOpacity>
+                                </View>
                             </View>
                         </View>
-                    </View>
+                    </TouchableWithoutFeedback>
                 </Modal>
 
                 {isLoading && (

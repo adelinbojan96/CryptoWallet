@@ -1,12 +1,14 @@
 # admin_gift.py - FULL, SIMPLIFIED & FAMILY FRIENDLY
 
-import os, json, subprocess, requests, ecies, traceback
+import os, json, subprocess, requests, ecies, traceback, hashlib
+from typing import Optional
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
-from pymongo import MongoClient
 from dotenv import load_dotenv
 from web3 import Web3
 from coincurve import PrivateKey as CCPrivateKey
+import psycopg2
+from cryptography.fernet import Fernet
 
 load_dotenv(override=True)
 
@@ -19,8 +21,8 @@ TOKEN_ID_IDX = 6
 OLD_ROOT_IDX = 7
 
 app = FastAPI()
-client = MongoClient(os.environ.get("MONGO_URI"))
-db = client["CryptoWalletDB"]
+# MongoDB removed: account states (incl. salts) are read from the chain
+# (lastEncryptedState / getAccountBackup), seeded at reset via seedEncryptedStates.
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
 private_key = os.environ.get("PRIVATE_KEY")
 my_address = os.environ.get("MY_ADDRESS")
@@ -32,6 +34,39 @@ pool_public_key = "0x" + CCPrivateKey(bytes.fromhex(priv_key_hex)).public_key.fo
 with open("ZkPrivacyExchange_abi.json", "r") as f:
     exchange_abi = json.load(f)
 exchange_contract = w3.eth.contract(address=contract_address, abi=exchange_abi)
+
+def get_account_state_hex(acc_id):
+    """Per-account encrypted state from the chain (bare hex). Replaces db.accounts."""
+    b = exchange_contract.functions.getAccountBackup(int(acc_id)).call()
+    if not b:
+        return ""
+    h = b.hex()
+    return h[2:] if h.startswith("0x") else h
+
+# Gateway uses Fernet(FERNET_KEY) to encrypt public_key/wallet_address and stores
+# wallet_hash = sha256(wallet_address.lower()). We mirror that here so a gift can be
+# addressed by wallet_address: hash -> look up the row -> decrypt the stored public key.
+SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL")
+FERNET_KEY = os.environ.get("FERNET_KEY")
+db_cipher = Fernet(FERNET_KEY.encode()) if FERNET_KEY else None
+
+def resolve_public_key(wallet_address: str) -> str:
+    if not (SUPABASE_DB_URL and db_cipher):
+        raise HTTPException(status_code=500, detail="SUPABASE_DB_URL/FERNET_KEY not configured for wallet lookup")
+    wallet_hash = hashlib.sha256(wallet_address.lower().encode()).hexdigest()
+    conn = psycopg2.connect(SUPABASE_DB_URL)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT public_key FROM gateway_userprofile WHERE wallet_hash = %s", (wallet_hash,))
+            row = cur.fetchone()
+    finally:
+        conn.close()
+    if not row or not row[0]:
+        raise HTTPException(status_code=404, detail="No registered wallet found for that address")
+    pub = db_cipher.decrypt(row[0].encode()).decode()
+    if not pub:
+        raise HTTPException(status_code=500, detail="Stored public key could not be decrypted")
+    return pub
 
 hash_proc = None
 
@@ -94,36 +129,43 @@ def submit_to_blockchain(proof, pub_signals, enc_sender, enc_receiver):
 
 class GiftRequest(BaseModel):
     account_id: int
-    public_key: str
+    # Provide either wallet_address (resolved to the recipient's public key via the
+    # gateway DB) or the raw secp256k1 public_key directly. wallet_address wins.
+    wallet_address: Optional[str] = None
+    public_key: Optional[str] = None
 
 @app.post("/api/give-gift")
 def give_gift_api(req: GiftRequest):
     try:
-        # 1. ROOT FROM DB
-        root_doc = db.merkle_tree.find_one()
-        old_root = root_doc["root"]
+        # 0. Resolve the recipient's public key (needed to encrypt their new state).
+        receiver_public_key = resolve_public_key(req.wallet_address) if req.wallet_address else req.public_key
+        if not receiver_public_key:
+            raise HTTPException(status_code=400, detail="Provide either wallet_address or public_key")
 
-        # 2. Pool & Target setup
-        pool_acc = db.accounts.find_one({"account_id": 0})
-        pool_state = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(pool_acc["encrypted_state"])).decode('utf-8'))
-        target_acc = db.accounts.find_one({"account_id": req.account_id})
+        # 1. ROOT FROM CHAIN (source of truth)
+        old_root = str(exchange_contract.functions.stateRoot().call())
 
-        if not target_acc:
-            raise HTTPException(status_code=404, detail="Slot not found in the pre-allocated tree!")
+        # 2. Pool & Target setup, read from the chain (getAccountBackup). Pool/target
+        #    states are pool-encrypted (seeded at reset), so only the operator key can
+        #    decrypt them — they are operator data, not tree data.
+        pool_enc = get_account_state_hex(0)
+        if not pool_enc:
+            raise HTTPException(status_code=404, detail="Pool account (slot 0) not seeded on-chain!")
+        pool_state = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(pool_enc)).decode('utf-8'))
+
+        target_enc = get_account_state_hex(req.account_id)
 
         # 3. Virgin Salt vs Existing State
         r_old_bal, r_old_non = "0", "0"
-        if target_acc.get("encrypted_state"):
-            dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(target_acc["encrypted_state"])).decode('utf-8'))
+        if target_enc:
+            dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(target_enc)).decode('utf-8'))
             r_old_bal, r_old_non, r_old_salt = dec["balance"], dec["nonce"], dec["salt"]
         else:
             # Modulo 32 pre-allocation logic means empty slots ALWAYS use "0" as salt safely
             r_old_salt = "0"
 
-        # 4. Merkle Proof Setup
-        leaves = [""] * 256
-        for acc in db.accounts.find({"account_id": {"$lt": 256}}):
-            leaves[acc["account_id"]] = acc["commitment"]
+        # 4. Merkle Proof Setup — leaves read from the chain (source of truth).
+        leaves = [str(c) for c in exchange_contract.functions.getAllCommitments().call()]
 
         s_proof, s_indices = get_merkle_proof(leaves, 0)
         gift_amount = 500 * (10**18)
@@ -165,14 +207,11 @@ def give_gift_api(req: GiftRequest):
 
         # 6. Encrypt & Blockchain
         enc_p = ecies.encrypt(pool_public_key.replace('0x',''), json.dumps({"token_id":0,"balance":str(new_pool_balance),"salt":pool_state["salt"],"nonce":new_pool_nonce}).encode()).hex()
-        enc_r = ecies.encrypt(req.public_key.replace('0x',''), json.dumps({"token_id":0,"balance":str(int(r_old_bal)+gift_amount),"salt":r_old_salt,"nonce":int(r_old_non)+1}).encode()).hex()
+        enc_r = ecies.encrypt(receiver_public_key.replace('0x',''), json.dumps({"token_id":0,"balance":str(int(r_old_bal)+gift_amount),"salt":r_old_salt,"nonce":int(r_old_non)+1}).encode()).hex()
 
+        # executePrivateTrade writes the new commitments, root and encrypted states
+        # for slots 0 and req.account_id on-chain — no off-chain mirror to update.
         tx_h = submit_to_blockchain(res["proof"], res["publicSignals"], enc_p, enc_r)
-
-        # 7. Update DB
-        db.accounts.update_one({"account_id": 0}, {"$set": {"commitment": str(res["publicSignals"][S_COMM_IDX]), "encrypted_state": enc_p}})
-        db.accounts.update_one({"account_id": req.account_id}, {"$set": {"commitment": str(res["publicSignals"][R_COMM_IDX]), "encrypted_state": enc_r}})
-        db.merkle_tree.update_one({}, {"$set": {"root": str(res["publicSignals"][NEW_ROOT_IDX])}})
 
         return {"status": "success", "tx_hash": tx_h}
     except Exception as e:

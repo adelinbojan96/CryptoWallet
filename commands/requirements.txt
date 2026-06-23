@@ -1,9 +1,10 @@
 fastapi
 uvicorn
-pymongo
 web3
 python-dotenv
 requests
 eciespy
 coincurve
 pydantic
+psycopg2-binary
+cryptography

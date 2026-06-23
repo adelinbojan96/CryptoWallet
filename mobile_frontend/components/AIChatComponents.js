@@ -525,7 +525,7 @@ export function TypingDots() {
 
   useEffect(() => {
     const animateDot = (anim, delay) => {
-      Animated.loop(
+      const loop = Animated.loop(
         Animated.sequence([
           Animated.delay(delay),
           Animated.timing(anim, {
@@ -540,12 +540,20 @@ export function TypingDots() {
           }),
           Animated.delay(600 - delay)
         ])
-      ).start();
+      );
+      loop.start();
+      return loop;
     };
 
-    animateDot(dot1, 0);
-    animateDot(dot2, 150);
-    animateDot(dot3, 300);
+    const loop1 = animateDot(dot1, 0);
+    const loop2 = animateDot(dot2, 150);
+    const loop3 = animateDot(dot3, 300);
+
+    return () => {
+      loop1.stop();
+      loop2.stop();
+      loop3.stop();
+    };
   }, [dot1, dot2, dot3]);
 
   return (
