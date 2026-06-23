@@ -163,6 +163,11 @@ def get_pool_status(request):
                 first_empty_nonce = 0
                 break
 
+            # Server is structurally blind to user-owned slots — never attempt decryption
+            if slot.get("owner_type") == "user":
+                continue
+
+            # Only pool-owned slots are decryptable with the server key
             try:
                 state = slot.get("encrypted_state")
                 dec_bytes = ecies.decrypt(priv_key_hex, bytes.fromhex(state))
@@ -173,7 +178,8 @@ def get_pool_status(request):
                     first_empty_salt = dec.get("salt", "0")
                     first_empty_nonce = dec.get("nonce", 0)
                     break
-            except:
+            except Exception:
+                # Decryption failure on an untagged legacy slot → treat as occupied
                 continue
 
         if first_empty_id is None:
@@ -293,7 +299,7 @@ def accept_transfer(request):
 
                 print(f"[GATEWAY] Dispatching P2P Accept to Celery... Pending ID: {pending_id}")
 
-                process_zk_trade_task.delay(zk_data, pending_id, s_id, r_id)
+                process_zk_trade_task.delay(zk_data, pending_id)
 
                 r.setex(f"used_sig:{user_signature}", 120, "1")
 
@@ -360,7 +366,7 @@ def execute_zk_trade(request):
 
                 print(f"[GATEWAY-DEBUG] 🚀 Dispatching to Celery Background Worker...", flush=True)
 
-                process_zk_trade_task.delay(zk_data, pending_id, s_id, r_id)
+                process_zk_trade_task.delay(zk_data, pending_id)
 
                 r.setex(f"used_sig:{user_signature}", 120, "1")
 

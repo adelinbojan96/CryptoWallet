@@ -82,10 +82,14 @@ def submit_to_blockchain_local(proof, pub_signals, enc_sender, enc_receiver):
 
 
 @shared_task(bind=True, max_retries=10)
-def process_zk_trade_task(self, zk_data, pending_id, s_id, r_id):
+def process_zk_trade_task(self, zk_data, pending_id):
     pending_tx = db.pending_transactions.find_one({"pending_id": pending_id})
     if pending_tx and pending_tx.get("status") == "success":
         return f"Already done: {pending_tx.get('tx_hash')}"
+
+    # Merkle slot IDs are embedded in the ZK data — no relational user IDs needed
+    s_slot = int(zk_data.get("sender_account_id") or zk_data.get("s_id"))
+    r_slot = int(zk_data.get("receiver_account_id") or zk_data.get("r_id"))
 
     try:
         tx_hash = submit_to_blockchain_local(
@@ -96,12 +100,12 @@ def process_zk_trade_task(self, zk_data, pending_id, s_id, r_id):
         )
 
         db.accounts.update_one(
-            {"account_id": int(s_id)},
-            {"$set": {"commitment": str(zk_data["publicSignals"][3]), "encrypted_state": zk_data["enc_sender"]}}
+            {"account_id": s_slot},
+            {"$set": {"commitment": str(zk_data["publicSignals"][3]), "encrypted_state": zk_data["enc_sender"], "owner_type": "user"}}
         )
         db.accounts.update_one(
-            {"account_id": int(r_id)},
-            {"$set": {"commitment": str(zk_data["publicSignals"][4]), "encrypted_state": zk_data["enc_receiver"]}}
+            {"account_id": r_slot},
+            {"$set": {"commitment": str(zk_data["publicSignals"][4]), "encrypted_state": zk_data["enc_receiver"], "owner_type": "user"}}
         )
 
         if "enc_pool" in zk_data:

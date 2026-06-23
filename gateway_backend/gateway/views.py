@@ -55,6 +55,8 @@ if MASTER_ENCRYPTION_KEY:
 else:
     db_cipher = None
 
+_redis = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
+
 def encrypt_val(val):
     return cipher.encrypt(val.encode()).decode() if val else ""
 
@@ -117,10 +119,8 @@ class ZkInitiateProxyView(APIView):
         recipient_address = payload.get("recipient_address")
 
         try:
-            profile = UserProfile.objects.get(wallet_address__iexact=recipient_address)
-            payload["receiver_id"] = profile.user.id
-            payload["sender_id"] = request.user.id
-            payload["sender_address"] = request.user.profile.wallet_address
+            profile = UserProfile.objects.get(wallet_hash=hash_val(recipient_address.lower()))
+            payload["sender_address"] = decrypt_val(request.user.profile.wallet_address)
 
             response = _http.post(f"{ZK_SERVICE_URL}/trade/initiate/", json=payload, headers=_zk_headers())
 
@@ -129,11 +129,14 @@ class ZkInitiateProxyView(APIView):
 
             zk_data = response.json()
 
+            pending_id = zk_data.get("pending_id")
+            # Store ephemeral routing hint in Redis (24 h TTL) — never crosses the broker boundary
+            if pending_id:
+                _redis.setex(f"notif_route:{pending_id}", 86400, profile.user.id)
+
             rmq_transfer_payload = {
                 "type": "transfer_request",
-                "user_id": profile.user.id,
-                "pending_id": zk_data.get("pending_id"),
-                "encrypted_payload": payload.get("encrypted_payload"),
+                "pending_id": pending_id,
             }
             publish_to_rabbitmq("notifications_exchange", rmq_transfer_payload)
 
@@ -141,9 +144,9 @@ class ZkInitiateProxyView(APIView):
                 push_payload = {
                     "to": profile.expo_push_token,
                     "sound": "default",
-                    "title": "Incoming Transfer",
-                    "body": f"Transfer incoming from {request.user.profile.wallet_address[:6]}...",
-                    "data": rmq_transfer_payload
+                    "title": "New Secure Message",
+                    "body": "Secure transaction payload ready for sync.",
+                    "data": {"pending_id": zk_data.get("pending_id")}
                 }
                 try:
                     _http.post("https://exp.host/--/api/v2/push/send", json=push_payload, timeout=5)
@@ -180,8 +183,7 @@ class ZkTradeProxyView(APIView):
                     return Response({"error": "Recipient address is required"}, status=400)
 
                 try:
-                    profile = UserProfile.objects.get(wallet_address__iexact=recipient_address)
-                    payload["receiver_id"] = profile.user.id
+                    profile = UserProfile.objects.get(wallet_hash=hash_val(recipient_address.lower()))
                 except UserProfile.DoesNotExist:
                     return Response({"error": "Recipient address not found in the system."}, status=404)
 
@@ -220,7 +222,7 @@ class RegisterView(APIView):
             if UserProfile.objects.filter(email_hash=hashed_email).exists():
                 return Response({"error": "Email is already registered."}, status=400)
 
-            if wallet_req and UserProfile.objects.filter(wallet_address=wallet_req).exists():
+            if wallet_req and UserProfile.objects.filter(wallet_hash=hash_val(wallet_req)).exists():
                 return Response({"error": "This device's secure wallet is already linked to an existing account. Please log in."}, status=400)
 
             user_data = {
@@ -339,8 +341,9 @@ class VerifyEmailView(APIView):
             profile = user.profile
             profile.email = encrypted_email
             profile.email_hash = hashed_email
-            profile.wallet_address = user_data.get('wallet_address', '')
-            profile.public_key = user_data.get('public_key', '')
+            profile.wallet_address = encrypt_val(user_data.get('wallet_address', ''))
+            profile.wallet_hash = hash_val(user_data.get('wallet_address', ''))
+            profile.public_key = encrypt_val(user_data.get('public_key', ''))
             profile.is_email_verified = True
             profile.save()
 
@@ -405,7 +408,7 @@ class LoginView(APIView):
             user = serializer.validated_data['user']
             try:
                 profile = user.profile
-                wallet_address = profile.wallet_address
+                wallet_address = decrypt_val(profile.wallet_address)
                 push_token = request.data.get('expo_push_token')
                 if push_token and profile.expo_push_token != push_token:
                     profile.expo_push_token = push_token
@@ -434,7 +437,7 @@ class UserMetadataView(APIView):
             profile = UserProfile.objects.get(user=user)
             real_email = decrypt_val(profile.email)
             is_verified = profile.is_email_verified
-            wallet_address = profile.wallet_address
+            wallet_address = decrypt_val(profile.wallet_address)
         except UserProfile.DoesNotExist:
             real_email = ""
             is_verified = False
@@ -490,8 +493,8 @@ class ContactListView(APIView):
         for c in contacts:
             try:
                 profile = UserProfile.objects.get(user=c.contact_user)
-                wallet_address = profile.wallet_address
-                public_key = getattr(profile, 'public_key', '')
+                wallet_address = decrypt_val(profile.wallet_address)
+                public_key = decrypt_val(getattr(profile, 'public_key', ''))
                 avatar_id = getattr(profile, 'avatar_id', None)
             except UserProfile.DoesNotExist:
                 wallet_address = ""
@@ -515,7 +518,7 @@ class ContactListView(APIView):
             return Response({"error": "wallet_address is required"}, status=400)
 
         try:
-            target_profile = UserProfile.objects.get(wallet_address__iexact=target_address)
+            target_profile = UserProfile.objects.get(wallet_hash=hash_val(target_address.lower()))
             contact, created = Contact.objects.get_or_create(
                 owner=request.user,
                 contact_user=target_profile.user,
@@ -550,7 +553,7 @@ class RequestContactView(APIView):
             return Response({"error": "wallet_address is required"}, status=400)
 
         try:
-            target_profile = UserProfile.objects.get(wallet_address__iexact=wallet_address)
+            target_profile = UserProfile.objects.get(wallet_hash=hash_val(wallet_address.lower()))
             target_user_id = target_profile.user.id
         except UserProfile.DoesNotExist:
             return Response({"error": "Wallet address not found in our system."}, status=404)
@@ -561,7 +564,7 @@ class RequestContactView(APIView):
 
         try:
             requester_profile = UserProfile.objects.get(user=current_user)
-            requester_wallet = requester_profile.wallet_address
+            requester_wallet = decrypt_val(requester_profile.wallet_address)
         except UserProfile.DoesNotExist:
             requester_wallet = ""
 
@@ -711,10 +714,10 @@ class UserInfoView(APIView):
             return Response({"error": "Address is required"}, status=400)
 
         try:
-            profile = UserProfile.objects.get(wallet_address__iexact=address)
+            profile = UserProfile.objects.get(wallet_hash=hash_val(address.lower()))
             return Response({
-                "wallet_address": profile.wallet_address,
-                "public_key": profile.public_key,
+                "wallet_address": decrypt_val(profile.wallet_address),
+                "public_key": decrypt_val(profile.public_key),
                 "username": profile.user.username
             }, status=200)
         except UserProfile.DoesNotExist:
@@ -727,7 +730,7 @@ class DeleteAccountView(APIView):
         user = request.user
         try:
             profile = UserProfile.objects.get(user=user)
-            wallet_address = profile.wallet_address
+            wallet_address = decrypt_val(profile.wallet_address)
             bridge_resp = _http.post(
                 f"{ZK_SERVICE_URL}/decommission/",
                 json={"wallet_address": wallet_address},

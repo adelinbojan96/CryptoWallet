@@ -8,8 +8,9 @@ class UserProfile(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='profile')
     email = models.TextField(blank=True, null=True)
     email_hash = models.CharField(max_length=255, blank=True, db_index=True)
-    wallet_address = models.CharField(max_length=42, unique=True, blank=True, null=True)
-    public_key = models.CharField(max_length=255, blank=True, null=True)
+    wallet_address = models.TextField(blank=True, null=True)          # Fernet-encrypted
+    public_key = models.TextField(blank=True, null=True)              # Fernet-encrypted
+    wallet_hash = models.CharField(max_length=64, unique=True, blank=True, null=True, db_index=True)
     is_email_verified = models.BooleanField(default=False)
     verification_token = models.UUIDField(default=uuid.uuid4, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)

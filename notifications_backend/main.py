@@ -48,6 +48,7 @@ manager = ConnectionManager()
 
 async def rabbit_listener():
     print("[RABBIT] Starting RabbitMQ listener...", flush=True)
+    redis_client = await aioredis.from_url(REDIS_URL, decode_responses=True)
     while True:
         try:
             connection = await aio_pika.connect_robust(RABBIT_URL)
@@ -57,8 +58,8 @@ async def rabbit_listener():
             async with connection:
                 channel = await connection.channel()
                 exchange = await channel.declare_exchange(
-                    "notifications_exchange", 
-                    ExchangeType.FANOUT, 
+                    "notifications_exchange",
+                    ExchangeType.FANOUT,
                     durable=True
                 )
                 queue = await channel.declare_queue(exclusive=True)
@@ -68,7 +69,12 @@ async def rabbit_listener():
                     async for message in queue_iter:
                         async with message.process():
                             data = json.loads(message.body)
+                            # Static relational IDs are no longer in the broker payload.
+                            # For transfer_request messages, resolve the recipient via the
+                            # ephemeral Redis key written by the gateway at dispatch time.
                             user_id = data.get("target_user_id") or data.get("user_id")
+                            if not user_id and data.get("pending_id"):
+                                user_id = await redis_client.get(f"notif_route:{data['pending_id']}")
                             if user_id:
                                 await manager.send_notification(int(user_id), data)
         except Exception as e:
