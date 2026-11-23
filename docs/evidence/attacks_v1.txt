@@ -1,0 +1,23 @@
+# Attack run 'v1' -- chain 1337, block 1032
+# contract 0xeD06b0C95F35cc407f9CA74366035762efDb648a, stateRoot 6934128153183611445673767578828972495056662855093601216038151174956904945872
+
+== Attack 1: witness holder proves a pool spend and submits from a foreign account
+   pool slot 0 balance before : 999,999,575.00
+   target (attacker) slot     : 64, balance 0
+   submitting from            : 0x611f86e8EF547cF4c4F8D88c7F86EF50599fe773 (operator is 0xA6a653944c9e7CA37248DdEcF1b22F106c9e4025)
+   tx 5b44eeaf85c691302c4c44cb95d740f771bf63db09a0a29bcb40e709a82b55df from 0x611f86e8EF547cF4c4F8D88c7F86EF50599fe773 status 1
+   on-chain leaf of slot 64 == commit(balance=1,000): True
+   RESULT: ATTACK SUCCEEDED -- pool funds moved without any key, by a non-operator
+
+== Attack 2: field-negative amount (amount = p - k, fee = k) drains the receiver
+   victim = pool slot 0, balance before : 999,998,575.00
+   attacker slot 64 balance before : 1,000.00
+   tx 843ff37649e37585bc332bab9de100cc429fc0bbd3aac69e8b47b08e1ab8c1df status 1
+   victim leaf == commit(balance - 250): True
+   attacker leaf == commit(unchanged balance)  : True
+   RESULT: ATTACK SUCCEEDED -- receiver lost k, sender paid nothing
+
+== Attack 3: spend without a key
+   N/A in v1: leaves have no owner key at all (Attack 1 already is this attack).
+
+# final stateRoot 12908597143021319030615691527989554137461121158864011311904932251171724650633

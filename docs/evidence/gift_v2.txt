@@ -1,0 +1,22 @@
+# Gift e2e (v2) -- chain 1337, block 26, contract 0xCD65aa46E350902Fb914EAFF169d339a41aADdBe
+
+== Gift 500 USD from pool slot 0 to unowned slot 96
+   pool before: balance 999,998,500.00, nonce 2
+   HTTP 200: {"status":"success","tx_hash":"1287f64e28db98b5911c4546e0cef6cd6b44324f341faab7bdd3bf6384c18ac2"}
+   OK  root moved
+   OK  slot 96 leaf == commit(500, owner = user key)
+   OK  user decrypts own state with contact-card key, balance 500
+   OK  pool debited 500, nonce +1, pool leaf recomputes
+
+== Negative: forged receiver consent (signed by another key) on a fresh slot
+   HTTP 400: {"detail":"proof rejected: Error in template ForceEqualIfEnabled_171 line: 56 <- Error in template EdDSAPoseidonVerifier_172 line: 117 <- Error in template Trade_258 line: 241"}
+   OK  enclave refuses to prove without the receiver's own signature
+
+== Negative: second gift to the now-owned slot 96
+   HTTP 409: {"detail":"target slot is not an operator-readable USD slot"}
+   OK  owned slot is refused
+
+== Negative: contact-card key that is not a curve point
+   HTTP 400: {"detail":"public_key is not a valid secp256k1 public key"}
+
+# RESULT: ALL CHECKS PASSED

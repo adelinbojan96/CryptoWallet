@@ -1,7 +1,6 @@
 import secrets
 import os
 import json
-import subprocess
 import atexit
 import traceback
 import uuid
@@ -12,7 +11,6 @@ import psycopg2
 import ecies
 import time
 import redis.exceptions
-import threading
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -22,6 +20,7 @@ from decimal import Decimal
 from coincurve import PrivateKey as CCPrivateKey
 from eth_account.messages import encode_defunct
 from .tasks import process_zk_trade_task
+from hash_client import HashDaemon, MerkleTree
 
 load_dotenv()
 
@@ -55,66 +54,10 @@ except:
 
 exchange_contract = w3.eth.contract(address=contract_address, abi=exchange_abi)
 
-hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-atexit.register(lambda: hash_proc.terminate())
-
-
-_hash_lock = threading.Lock()
-
-def safe_hash_command(command):
-    global hash_proc
-    max_retries = 3
-    with _hash_lock:
-        for attempt in range(max_retries):
-            try:
-                if hash_proc is None or hash_proc.poll() is not None:
-                    hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-                    time.sleep(0.2)
-
-                hash_proc.stdin.write(command + "\n")
-                hash_proc.stdin.flush()
-                result = hash_proc.stdout.readline().strip()
-
-                if result:
-                    return result
-                else:
-                    raise Exception("Empty response from hash daemon")
-
-            except Exception as e:
-                print(f"Hash daemon error (attempt {attempt+1}/{max_retries}): {e}")
-                if hash_proc:
-                    hash_proc.terminate()
-                hash_proc = None
-
-                if attempt == max_retries - 1:
-                    return "ERROR"
-                time.sleep(0.3)
-
-def hash_nodes(left, right):
-    res = safe_hash_command(f"hash {left} {right}")
-    if res == "ERROR": raise Exception("Hash Daemon Failure")
-    return res
-
-def build_tree_and_root(leaves):
-    current_level = leaves.copy()
-    for _ in range(8):
-        next_level = []
-        for i in range(0, len(current_level), 2):
-            next_level.append(hash_nodes(current_level[i], current_level[i+1]))
-        current_level = next_level
-    return current_level[0]
-
-def get_merkle_proof(leaves, index):
-    proof, indices = [], []
-    idx = index
-    current_level = leaves.copy()
-    for _ in range(8):
-        indices.append(idx % 2)
-        proof.append(current_level[idx + 1] if idx % 2 == 0 else current_level[idx - 1])
-        next_level = [hash_nodes(current_level[i], current_level[i+1]) for i in range(0, len(current_level), 2)]
-        current_level = next_level
-        idx //= 2
-    return proof, indices
+# Strict hash-daemon client (Circuit v2). One per process, started lazily on first use,
+# so it is never shared across the Celery fork.
+hashd = HashDaemon()
+atexit.register(hashd.close)
 
 
 def get_leaves_from_chain():
@@ -130,6 +73,15 @@ def get_account_state_hex(acc_id):
     return h[2:] if h.startswith("0x") else h
 
 
+def is_unowned(state):
+    """v2: a slot is free only while its ownerHash is 0. A user's slot stays theirs even at
+    balance 0, so balance alone must never be used to hand a slot to someone else."""
+    try:
+        return int(state.get("owner_hash", 0)) == 0 and int(state.get("balance", 1)) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def find_first_empty_pool_slot(token_id):
     priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
     for acc_id in range(32, 256):
@@ -137,12 +89,12 @@ def find_first_empty_pool_slot(token_id):
             continue
         enc = get_account_state_hex(acc_id)
         if not enc:
-            return acc_id, "0", 0
+            continue  # every slot is seeded in v2; an empty backup is not a usable slot
         try:
             dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(enc)).decode('utf-8'))
         except Exception:
             continue
-        if int(dec.get("balance", 1)) == 0 and int(dec.get("token_id", -1)) == token_id:
+        if is_unowned(dec) and int(dec.get("token_id", -1)) == token_id:
             return acc_id, dec.get("salt", "0"), dec.get("nonce", 0)
     return None, "0", 0
 
@@ -382,11 +334,11 @@ def get_transfer_proofs(request):
     s_idx = int(data.get('sender_account_id', 0))
     r_idx = int(data.get('receiver_account_id', 0))
 
-    leaves = get_leaves_from_chain()
+    tree = MerkleTree(hashd, get_leaves_from_chain())  # built once per request
 
-    s_proof, s_indices = get_merkle_proof(leaves, s_idx)
-    r_proof, r_indices = get_merkle_proof(leaves, r_idx)
-    old_root = build_tree_and_root(leaves)
+    s_proof, s_indices = tree.proof(s_idx)
+    r_proof, r_indices = tree.proof(r_idx)
+    old_root = tree.root
 
     return JsonResponse({
         "oldRoot": str(old_root),
@@ -431,12 +383,12 @@ def zk_register_empty(request):
                 continue
             enc = get_account_state_hex(acc_id)
             if not enc:
-                return JsonResponse({"status": "success", "account_id": acc_id})
+                continue
             try:
                 dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(enc)).decode('utf-8'))
             except Exception:
                 continue
-            if int(dec.get("balance", 1)) == 0:
+            if is_unowned(dec):
                 return JsonResponse({"status": "success", "account_id": acc_id})
 
         return JsonResponse({"status": "error", "message": "No slots left in the tree"}, status=400)
@@ -447,15 +399,12 @@ def zk_register_empty(request):
 def decommission_user_leaves(request):
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=400)
-    try:
-        return JsonResponse({
-            "status": "success",
-            "message": "Leaves ownership fully transferred to Pool cryptographically.",
-            "slots_freed": 1
-        })
-    except Exception as e:
-        traceback.print_exc()
-        return JsonResponse({"error": str(e)}, status=500)
+    # Circuit v2: a slot's ownerHash can never change once claimed, so leaves cannot be
+    # handed back to the pool. The old response claimed success without doing anything.
+    return JsonResponse({
+        "status": "error",
+        "message": "Decommissioning is not supported: in v2 a claimed slot stays owned by its key.",
+    }, status=410)
 
 
 @csrf_exempt

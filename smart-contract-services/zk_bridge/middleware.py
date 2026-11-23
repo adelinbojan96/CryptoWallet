@@ -1,3 +1,4 @@
+import hmac
 import os
 from django.http import JsonResponse
 
@@ -29,7 +30,7 @@ class InternalServiceAuthMiddleware:
             return JsonResponse({"error": "Service not configured (missing INTERNAL_SERVICE_SECRET)."}, status=500)
 
         token = request.headers.get("X-Internal-Token", "")
-        if not token or token != self.secret:
+        if not token or not hmac.compare_digest(token.encode(), self.secret.encode()):
             return JsonResponse({"error": "Unauthorized."}, status=401)
 
         return self.get_response(request)
