@@ -218,6 +218,7 @@ export function useNotificationManager(user) {
             const sigMsg = `ZK_ACCEPT_P2P:${Date.now()}`;
             const signature = await wallet.signMessage(sigMsg);
 
+            // operator relays the trade (pays ETH gas); the ZK proof is the authority.
             const submitResp = await fetch(`${GATEWAY_URL}/trade/accept/`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },

@@ -75,4 +75,3 @@ async def handle_all_coins(websocket: WebSocket):
         print("Client disconnected from ALL stream")
     except Exception as e:
         print(f"Error in ALL stream: {e}")
-        await websocket.close()

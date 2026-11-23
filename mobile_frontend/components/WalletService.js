@@ -5,120 +5,94 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { decrypt, encrypt } from 'eciesjs';
 import { Platform } from 'react-native';
 
-const hexToUint8Array = (hex) => {
-    const cleanHex = hex.replace(/^0x/, '');
-    const array = new Uint8Array(cleanHex.length / 2);
-    for (let i = 0; i < cleanHex.length; i += 2) {
-        array[i / 2] = parseInt(cleanHex.substring(i, i + 2), 16);
+// byte helper functions
+const strip0x = (hex) => hex.trim().replace(/^0x/, '');
+ 
+const hexToBytes = (hex) => {
+    const clean = strip0x(hex);
+    const out = new Uint8Array(clean.length / 2);
+    for (let i = 0; i < clean.length; i += 2) {
+        out[i / 2] = parseInt(clean.substring(i, i + 2), 16);
     }
-    return array;
+    return out;
 };
+ 
+const bytesToHex = (bytes) =>
+    Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+ 
+const stringToBytes = (str) => Uint8Array.from(str, (c) => c.charCodeAt(0));
+ 
+const bytesToString = (bytes) =>
+    Array.from(new Uint8Array(bytes), (b) => String.fromCharCode(b)).join('');
 
-const stringToUint8Array = (str) => {
-    const arr = new Uint8Array(str.length);
-    for (let i = 0; i < str.length; i++) {
-        arr[i] = str.charCodeAt(i);
-    }
-    return arr;
-};
 
 const Storage = {
-    getItem: async (key) => {
-        if (Platform.OS === 'web') return await AsyncStorage.getItem(key);
-        return await SecureStore.getItemAsync(key);
-    },
-    setItem: async (key, value) => {
-        if (Platform.OS === 'web') await AsyncStorage.setItem(key, value);
-        else await SecureStore.setItemAsync(key, value);
-    },
-    deleteItem: async (key) => {
-        if (Platform.OS === 'web') await AsyncStorage.removeItem(key);
-        else await SecureStore.deleteItemAsync(key);
-    }
+    getItem: (key) =>
+        Platform.OS === 'web' ? AsyncStorage.getItem(key) : SecureStore.getItemAsync(key),
+    setItem: (key, value) =>
+        Platform.OS === 'web' ? AsyncStorage.setItem(key, value) : SecureStore.setItemAsync(key, value),
+    deleteItem: (key) =>
+        Platform.OS === 'web' ? AsyncStorage.removeItem(key) : SecureStore.deleteItemAsync(key),
 };
 
+const isValidKey = (k) => !!k && k !== 'undefined' && k.length >= 60;
+ 
+const walletInfo = (wallet) => ({
+    address: wallet.address,
+    privateKey: wallet.privateKey,
+    publicKey: wallet.publicKey,
+});
+
 export const WalletService = {
+    // TODO: the master key is bundled into the app (EXPO_PUBLIC_*), so anyone can
+    // extract it. Move pool-state decryption to the enclave/backend.
     decryptPoolState: async (encryptedHex) => {
-        const masterKey = process.env.EXPO_PUBLIC_MASTER_ENCRYPTION_KEY;
         try {
-            const cleanKey = masterKey.replace(/^0x/, '');
-            const encryptedUint8 = hexToUint8Array(encryptedHex.replace(/^0x/, ''));
-            const decryptedBytes = decrypt(cleanKey, encryptedUint8);
-            
-            let str = '';
-            const decArray = new Uint8Array(decryptedBytes);
-            for (let i = 0; i < decArray.length; i++) {
-                str += String.fromCharCode(decArray[i]);
-            }
-            return JSON.parse(str);
-        } catch (error) {
-            return null; 
+            const masterKey = strip0x(process.env.EXPO_PUBLIC_MASTER_ENCRYPTION_KEY);
+            return JSON.parse(bytesToString(decrypt(masterKey, hexToBytes(encryptedHex))));
+        } catch {
+            return null;
         }
     },
 
     encryptDataForAddress: async (dataString, recipientPublicKeyHex) => {
         try {
-            let cleanPubKey = recipientPublicKeyHex.trim().replace(/^0x/, '');
-            if (cleanPubKey.length === 128) {
-                cleanPubKey = '04' + cleanPubKey;
-            }
-            const dataUint8 = stringToUint8Array(dataString);
-            const encryptedBytes = encrypt(cleanPubKey, dataUint8);
-            return Array.from(encryptedBytes).map(b => b.toString(16).padStart(2, '0')).join('');
-        } catch (error) {
-            throw new Error("Encryption failed: Invalid public key format.");
+            let pubKey = strip0x(recipientPublicKeyHex);
+            if (pubKey.length === 128) pubKey = '04' + pubKey; 
+            return bytesToHex(encrypt(pubKey, stringToBytes(dataString)));
+        } catch {
+            throw new Error('Encryption failed: Invalid public key format.');
         }
+    },
+
+    getWallet: async () => {
+        const privateKey = await Storage.getItem('user_private_key');
+        if (!isValidKey(privateKey)) return null;
+        return walletInfo(new ethers.Wallet(privateKey));
     },
 
     getOrCreateWallet: async () => {
-        let privateKey = await Storage.getItem('user_private_key');
-        let wallet;
-
-        if (!privateKey || privateKey === "undefined" || privateKey.length < 60) {
-            wallet = ethers.Wallet.createRandom();
-            privateKey = wallet.privateKey;
-            await Storage.setItem('user_private_key', privateKey);
-            await Storage.setItem('user_wallet_address', wallet.address);
-        } else {
-            wallet = new ethers.Wallet(privateKey);
-        }
-
-        return {
-            address: wallet.address,
-            privateKey: privateKey,
-            publicKey: wallet.publicKey,
-        };
+        const existing = await WalletService.getWallet();
+        if (existing) return existing;
+ 
+        const wallet = ethers.Wallet.createRandom();
+        await Storage.setItem('user_private_key', wallet.privateKey);
+        await Storage.setItem('user_wallet_address', wallet.address);
+        return walletInfo(wallet);
     },
 
     decryptL1Data: async (encryptedHex) => {
-        const privateKeyHex = await Storage.getItem('user_private_key');
-        if (!privateKeyHex) {
-            throw new Error("No valid private key found for decryption");
-        }
-
-        try {
-            const privKeyClean = privateKeyHex.trim().replace(/^0x/, '');
-            const encryptedStr = encryptedHex.trim().replace(/^0x/, '');
-            const encryptedUint8 = hexToUint8Array(encryptedStr);
-            const decryptedBytes = decrypt(privKeyClean, encryptedUint8);
-            
-            const decArray = new Uint8Array(decryptedBytes);
-            let str = '';
-            for (let i = 0; i < decArray.length; i++) {
-                str += String.fromCharCode(decArray[i]);
-            }
-            return str;
-        } catch (error) {
-            throw error;
-        }
+        const privateKey = await Storage.getItem('user_private_key');
+        if (!privateKey) throw new Error('No valid private key found for decryption');
+        return bytesToString(decrypt(strip0x(privateKey), hexToBytes(encryptedHex)));
     },
+ 
     decryptData: async (encryptedHex) => {
         try {
-            const decryptedStr = await WalletService.decryptL1Data(encryptedHex);
-            return JSON.parse(decryptedStr);
+            return JSON.parse(await WalletService.decryptL1Data(encryptedHex));
         } catch (error) {
-            console.error("Decryption or Parsing failed:", error);
-            return null; 
+            console.error('Decryption or Parsing failed:', error);
+            return null;
         }
-    }
+    },
 };

@@ -276,7 +276,7 @@ export default function Register({ navigation }) {
                 <Modal visible={showPrivateKeyModal} transparent={true} animationType="slide" onRequestClose={() => {}}>
                     <View style={styles.modalOverlay}>
                         <View style={styles.modalContent}>
-                            <Text style={styles.modalTitle}>CRITICAL SECURITY WARNING</Text>
+                            <Text style={styles.modalTitle}>SECURITY WARNING</Text>
                             <Text style={[styles.modalText, {color: '#e74c3c', fontWeight: 'bold', textAlign: 'center'}]}>
                                 This key represents your private key code.{"\n\n"}
                                 If you decide to access this account from another device or reinstall your app, you won't be able to access your account without it.

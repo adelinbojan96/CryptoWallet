@@ -6,7 +6,7 @@ curl -X POST "http://localhost:8005/api/give-gift" \
      -H "Content-Type: application/json" \
      -d '{
        "account_id": 32,
-       "wallet_address": "0x0AAD6216108577254A2725AbB969c1d514E4dC3e"
+       "wallet_address": "0x7071D0c68875086c7917AEaF3Aa20D09A3C2D8E7"
      }'
 
 # Alternatively, pass the raw secp256k1 public key directly instead of wallet_address:

@@ -1,11 +1,3 @@
-# reset_system.py - chain is the sole source of truth (NO MongoDB)
-#
-# Seeds a fresh 256-slot tree entirely on-chain:
-#   1) initializeState(root)
-#   2) seedCommitments(...)      -> the 256 leaf commitments
-#   3) seedEncryptedStates(...)  -> the 256 pool/empty encrypted states (carry the
-#                                   secret salts). This is what replaces the old
-#                                   db.accounts mirror so MongoDB can be removed.
 
 import os, json, subprocess, secrets
 from web3 import Web3
@@ -38,9 +30,9 @@ pool_balance = str(1000000000 * (10**18))
 leaves = []
 enc_states = []  # bytes per slot, parallel to `leaves`
 
-print("🚀 Initializing 256 slots (chain-only, Modulo 32 Pre-allocation)...")
+print("Initializing 256 slots (chain-only, Modulo 32 Pre-allocation)...")
 for acc_id in range(256):
-    # Random 128-bit salt per slot. For empty slots this salt is the secret the
+    # random 128-bit salt per slot. For empty slots this salt is the secret the
     # operator needs later to allocate the slot, so it must be persisted on-chain.
     r_salt = str(secrets.randbits(128))
     t_id = acc_id if acc_id < 32 else (acc_id % 32)
@@ -70,21 +62,21 @@ def send(fn):
     h = w3.eth.send_raw_transaction(signed.raw_transaction)
     w3.eth.wait_for_transaction_receipt(h)
 
-# 1) Commit the root.
+# 1) commit the root.
 send(contract.functions.initializeState(int(global_root)))
 
-# 2) Publish all 256 leaf commitments on-chain (chunked to stay under gas limit).
+# 2) publish all 256 leaf commitments on-chain (chunked to stay under gas limit).
 int_leaves = [int(c) for c in leaves]
 CHUNK = 64
 for start in range(0, 256, CHUNK):
     send(contract.functions.seedCommitments(start, int_leaves[start:start + CHUNK]))
     print(f"   seeded commitments [{start}, {start + CHUNK})")
 
-# 3) Publish all 256 encrypted states on-chain (smaller chunks — bytes are large).
+# 3) publish all 256 encrypted states on-chain (smaller chunks — bytes are large).
 ECHUNK = 16
 for start in range(0, 256, ECHUNK):
     send(contract.functions.seedEncryptedStates(start, enc_states[start:start + ECHUNK]))
     print(f"   seeded encrypted states [{start}, {start + ECHUNK})")
 
-print(f"✅ System ready (chain-only)! Root: {global_root}")
+print(f" System ready (chain-only)! Root: {global_root}")
 hash_proc.terminate()

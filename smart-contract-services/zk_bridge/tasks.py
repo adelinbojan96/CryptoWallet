@@ -1,4 +1,3 @@
-# tasks.py
 from celery import shared_task
 from celery.exceptions import MaxRetriesExceededError
 import os
@@ -7,8 +6,6 @@ import redis
 from web3 import Web3
 from web3.exceptions import TimeExhausted
 
-# Chain is the source of truth; Redis holds ephemeral trade status + the
-# user-owned-slot set. (MongoDB removed.)
 r = redis.Redis(host=os.getenv("REDIS_HOST", "localhost"), port=6379, db=0, decode_responses=True)
 PENDING_TX_TTL = 24 * 3600
 
@@ -36,31 +33,20 @@ def _is_permanent_error(error: Exception) -> bool:
 
 
 def submit_to_blockchain_local(proof, pub_signals, enc_sender, enc_receiver):
+
     pA = [int(proof["pi_a"][0]), int(proof["pi_a"][1])]
     pB = [[int(proof["pi_b"][0][1]), int(proof["pi_b"][0][0])], [int(proof["pi_b"][1][1]), int(proof["pi_b"][1][0])]]
     pC = [int(proof["pi_c"][0]), int(proof["pi_c"][1])]
     pub_sigs = [int(x) for x in pub_signals]
-
     enc_s_bytes = bytes.fromhex(enc_sender.replace('0x', ''))
     enc_r_bytes = bytes.fromhex(enc_receiver.replace('0x', ''))
 
     on_chain_root = exchange_contract.functions.stateRoot().call()
-    proof_old_root = int(pub_signals[7])
-    if on_chain_root != proof_old_root:
+    if on_chain_root != int(pub_signals[7]):
         raise Exception(
-            f"Permanent: Root mismatch — on-chain stateRoot={on_chain_root}, "
-            f"proof old_root={proof_old_root}. "
-            f"MongoDB and the blockchain have diverged (Ganache was likely reset). "
-            f"Re-initialize the contract root or reset MongoDB to match."
+            f"Root mismatch — on-chain stateRoot={on_chain_root}, "
+            f"proof old_root={int(pub_signals[7])}. Regenerate the proof."
         )
-
-    try:
-        exchange_contract.functions.executePrivateTrade(
-            pA, pB, pC, pub_sigs, enc_s_bytes, enc_r_bytes
-        ).call({"from": my_address})
-    except Exception as e:
-        print(f"\n[!!!] Contract has declined the transaction: {str(e)}\n")
-        raise Exception(f"Revert Reason: {str(e)}")
 
     print("[DEBUG] SUCCESS! Send the transaction to blockchain...")
     tx = exchange_contract.functions.executePrivateTrade(
@@ -70,21 +56,17 @@ def submit_to_blockchain_local(proof, pub_signals, enc_sender, enc_receiver):
         "gasPrice": w3.eth.gas_price,
         "gas": 3000000,
         "from": my_address,
-        "nonce": w3.eth.get_transaction_count(my_address)
+        "nonce": w3.eth.get_transaction_count(my_address),
     })
-
     signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
-    tx_receipt = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
-
-    receipt = w3.eth.wait_for_transaction_receipt(tx_receipt, timeout=90)
+    tx_hash = w3.eth.send_raw_transaction(signed_tx.raw_transaction)
+    receipt = w3.eth.wait_for_transaction_receipt(tx_hash, timeout=90)
     if receipt.status == 0:
         raise Exception("Transaction execution failed on-chain")
-
-    return tx_receipt.hex()
+    return tx_hash.hex()
 
 
 def _set_status(pending_id, **fields):
-    """Write ephemeral trade status to Redis (replaces db.pending_transactions)."""
     key = f"pending_tx:{pending_id}"
     r.hset(key, mapping={k: str(v) for k, v in fields.items()})
     r.expire(key, PENDING_TX_TTL)
@@ -95,7 +77,6 @@ def process_zk_trade_task(self, zk_data, pending_id):
     if r.hget(f"pending_tx:{pending_id}", "status") == "success":
         return f"Already done: {r.hget(f'pending_tx:{pending_id}', 'tx_hash')}"
 
-    # Merkle slot IDs are embedded in the ZK data — no relational user IDs needed
     s_slot = int(zk_data.get("sender_account_id") or zk_data.get("s_id"))
     r_slot = int(zk_data.get("receiver_account_id") or zk_data.get("r_id"))
 
@@ -104,13 +85,9 @@ def process_zk_trade_task(self, zk_data, pending_id):
             zk_data["proof"],
             zk_data["publicSignals"],
             zk_data["enc_sender"],
-            zk_data["enc_receiver"]
+            zk_data["enc_receiver"],
         )
 
-        # The chain is the source of truth: executePrivateTrade already wrote the
-        # new commitments, root and encrypted states on-chain. We only record that
-        # these two slots are now user-owned, so the operator's empty-slot scan
-        # skips them (it can no longer decrypt them with the pool key anyway).
         r.sadd("user_owned_slots", s_slot, r_slot)
 
         _set_status(pending_id, status="success", tx_hash=tx_hash)

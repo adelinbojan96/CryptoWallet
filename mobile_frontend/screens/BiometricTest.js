@@ -14,7 +14,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 const { width } = Dimensions.get('window');
 
 export default function BiometricTest() {
-    // Steps: 1 = Selfie, 2 = ID Front, 3 = Results
+
     const [step, setStep] = useState(1);
     const [photos, setPhotos] = useState({ face: null, idFront: null });
     const [logs, setLogs] = useState([]);
@@ -23,7 +23,6 @@ export default function BiometricTest() {
     const [permission, requestPermission] = useCameraPermissions();
     const cameraRef = useRef(null);
 
-    // IP Configuration
     const BASE_URL = 'http://192.168.100.36:8088';
     const VERIFICATION_SERVER_URL = `${BASE_URL}/api/v1/extract-id/`;
 
@@ -40,25 +39,23 @@ export default function BiometricTest() {
             if (step === 1) {
                 setPhotos(prev => ({ ...prev, face: photo.uri }));
                 addLog("Captured Selfie");
-                setStep(2); // Move to ID
+                setStep(2);
             } else if (step === 2) {
                 setPhotos(prev => ({ ...prev, idFront: photo.uri }));
                 addLog("Captured ID Card");
-                // Immediately trigger verification after ID capture
                 await runVerification(photos.face, photo.uri);
             }
         }
     };
 
     const runVerification = async (faceUri, idUri) => {
-        setStep(3); // Show Logs Screen
+        setStep(3);
         setIsLoading(true);
         addLog("Preparing FormData...");
 
         try {
             const formData = new FormData();
 
-            // Append Selfie
             formData.append('selfie', {
                 uri: faceUri,
                 name: 'selfie.jpg',
@@ -66,7 +63,6 @@ export default function BiometricTest() {
             });
             addLog("Appended selfie.jpg");
 
-            // Append ID
             formData.append('id_card', {
                 uri: idUri,
                 name: 'id_card.jpg',
@@ -116,8 +112,6 @@ export default function BiometricTest() {
         setLogs([]);
     };
 
-    // --- RENDER HELPERS ---
-
     if (!permission) return <View />;
     if (!permission.granted) {
         return (
@@ -147,7 +141,6 @@ export default function BiometricTest() {
         );
     }
 
-    // Camera View (Step 1 & 2)
     const isSelfie = step === 1;
     return (
         <View style={styles.container}>

@@ -12,6 +12,7 @@ import psycopg2
 import ecies
 import time
 import redis.exceptions
+import threading
 
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
@@ -24,9 +25,7 @@ from .tasks import process_zk_trade_task
 
 load_dotenv()
 
-# MongoDB has been removed: the blockchain is the sole source of truth (root,
-# commitments, encrypted states, nullifiers) and Redis holds ephemeral state.
-PENDING_TX_TTL = 24 * 3600  # seconds; replaces the old Mongo TTL index
+PENDING_TX_TTL = 24 * 3600
 
 # signals from zkp
 NEW_ROOT_IDX = 0
@@ -35,7 +34,6 @@ R_COMM_IDX = 4
 NULLIFIER_IDX = 5
 TOKEN_ID_IDX = 6
 OLD_ROOT_IDX = 7
-TIMEZONE_OFFSET_MS = 10800000
 
 w3 = Web3(Web3.HTTPProvider(os.environ.get("WEB3_PROVIDER")))
 private_key = os.environ.get("PRIVATE_KEY")
@@ -61,39 +59,36 @@ hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, 
 atexit.register(lambda: hash_proc.terminate())
 
 
+_hash_lock = threading.Lock()
+
 def safe_hash_command(command):
     global hash_proc
     max_retries = 3
+    with _hash_lock:
+        for attempt in range(max_retries):
+            try:
+                if hash_proc is None or hash_proc.poll() is not None:
+                    hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                    time.sleep(0.2)
 
-    for attempt in range(max_retries):
-        try:
-            if hash_proc is None or hash_proc.poll() is not None:
-                hash_proc = subprocess.Popen(["node", "hash_daemon.js"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-                time.sleep(0.2)
+                hash_proc.stdin.write(command + "\n")
+                hash_proc.stdin.flush()
+                result = hash_proc.stdout.readline().strip()
 
-            hash_proc.stdin.write(command + "\n")
-            hash_proc.stdin.flush()
-            result = hash_proc.stdout.readline().strip()
+                if result:
+                    return result
+                else:
+                    raise Exception("Empty response from hash daemon")
 
-            if result:
-                return result
-            else:
-                raise Exception("Empty response from hash daemon")
+            except Exception as e:
+                print(f"Hash daemon error (attempt {attempt+1}/{max_retries}): {e}")
+                if hash_proc:
+                    hash_proc.terminate()
+                hash_proc = None
 
-        except Exception as e:
-            print(f"Hash daemon error (attempt {attempt+1}/{max_retries}): {e}")
-            if hash_proc:
-                hash_proc.terminate()
-            hash_proc = None
-
-            if attempt == max_retries - 1:
-                return "ERROR"
-            time.sleep(0.3)
-
-def get_commitment(token_id, balance, salt, nonce):
-    res = safe_hash_command(f"commit {token_id} {balance} {salt} {nonce}")
-    if res == "ERROR": raise Exception("Hash Daemon Failure")
-    return res
+                if attempt == max_retries - 1:
+                    return "ERROR"
+                time.sleep(0.3)
 
 def hash_nodes(left, right):
     res = safe_hash_command(f"hash {left} {right}")
@@ -123,19 +118,11 @@ def get_merkle_proof(leaves, index):
 
 
 def get_leaves_from_chain():
-    """The 256 Merkle leaves, read straight from the smart contract.
-
-    The blockchain — not MongoDB — is the source of truth for the tree. The
-    contract keeps `commitments` in sync with `stateRoot` on every trade, so a
-    tree rebuilt from these leaves always hashes to the on-chain root.
-    """
     raw = exchange_contract.functions.getAllCommitments().call()
     return [str(c) for c in raw]
 
 
 def get_account_state_hex(acc_id):
-    """Per-account encrypted state, read from the chain (bare hex, no 0x prefix).
-    Replaces the old db.accounts.encrypted_state lookup."""
     b = exchange_contract.functions.getAccountBackup(int(acc_id)).call()
     if not b:
         return ""
@@ -144,24 +131,16 @@ def get_account_state_hex(acc_id):
 
 
 def find_first_empty_pool_slot(token_id):
-    """First empty, pool-owned slot for `token_id`, scanning 32..255.
-
-    Encrypted states come from the chain (source of truth). User-owned slots are
-    skipped via the Redis `user_owned_slots` set (an optimization); the pool key
-    failing to decrypt is the correctness fallback. Returns (id, salt, nonce) or
-    (None, "0", 0) if the token has no free slot."""
     priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
     for acc_id in range(32, 256):
         if r.sismember("user_owned_slots", acc_id):
             continue
         enc = get_account_state_hex(acc_id)
         if not enc:
-            # No on-chain state yet -> virgin empty slot (deterministic salt "0").
             return acc_id, "0", 0
         try:
             dec = json.loads(ecies.decrypt(priv_key_hex, bytes.fromhex(enc)).decode('utf-8'))
         except Exception:
-            # Pool key can't decrypt -> slot is user-owned, skip it.
             continue
         if int(dec.get("balance", 1)) == 0 and int(dec.get("token_id", -1)) == token_id:
             return acc_id, dec.get("salt", "0"), dec.get("nonce", 0)
@@ -173,17 +152,13 @@ def get_pool_status(request):
     try:
         token_id = int(request.GET.get('token_id', 0))
 
-        # Pool account for a token is the slot whose id == token_id (0..31). Its
-        # encrypted state lives on-chain (lastEncryptedState), seeded at reset.
         pool_enc = get_account_state_hex(token_id)
         if not pool_enc:
             return JsonResponse({"status": "error", "message": f"Pool account for token {token_id} not found."}, status=404)
 
-        # Empty-slot discovery stays operator-side (a commitment is hiding), but the
-        # underlying encrypted states are now read from the chain, not MongoDB.
         first_empty_id, first_empty_salt, first_empty_nonce = find_first_empty_pool_slot(token_id)
         if first_empty_id is None:
-            return JsonResponse({"status": "error", "message": "Nu mai sunt sloturi libere pentru această monedă!"}, status=400)
+            return JsonResponse({"status": "error", "message": "There aren't any other free slots for this coin!"}, status=400)
 
         leaves = get_leaves_from_chain()
 
@@ -221,7 +196,7 @@ def initiate_transfer(request):
 
         try:
             msg_timestamp = int(signed_message.split(':')[-1])
-            server_time = int(time.time() * 1000) - TIMEZONE_OFFSET_MS
+            server_time = int(time.time() * 1000)
             diff = abs(server_time - msg_timestamp)
 
             if diff > 180000:
@@ -268,7 +243,7 @@ def accept_transfer(request):
 
         try:
             msg_timestamp = int(signed_message.split(':')[-1])
-            server_time = int(time.time() * 1000) - TIMEZONE_OFFSET_MS
+            server_time = int(time.time() * 1000)
             diff = abs(server_time - msg_timestamp)
 
             if diff > 180000:
@@ -291,7 +266,7 @@ def accept_transfer(request):
                 r.hset(f"pending_tx:{pending_id}", mapping={"status": "processing"})
                 r.expire(f"pending_tx:{pending_id}", PENDING_TX_TTL)
 
-                print(f"[GATEWAY] Dispatching P2P Accept to Celery... Pending ID: {pending_id}")
+                print(f"[GATEWAY] Dispatching P2P Accept to Celery (operator relays gas)... Pending ID: {pending_id}")
 
                 process_zk_trade_task.delay(zk_data, pending_id)
 
@@ -341,7 +316,7 @@ def execute_zk_trade(request):
                     return JsonResponse({"status": "error", "message": "Transaction already processed!"}, status=403)
 
                 msg_timestamp = int(signed_message.split(':')[-1])
-                server_time = int(time.time() * 1000) - TIMEZONE_OFFSET_MS
+                server_time = int(time.time() * 1000)
                 if abs(server_time - msg_timestamp) > 180000:
                     return JsonResponse({"status": "error", "message": "Signature expired!"}, status=403)
 
@@ -354,7 +329,7 @@ def execute_zk_trade(request):
                 r.hset(f"pending_tx:{pending_id}", mapping={"status": "processing"})
                 r.expire(f"pending_tx:{pending_id}", PENDING_TX_TTL)
 
-                print(f"[GATEWAY-DEBUG] 🚀 Dispatching to Celery Background Worker...", flush=True)
+                print(f"[GATEWAY-DEBUG] Dispatching to Celery (operator relays gas)...", flush=True)
 
                 process_zk_trade_task.delay(zk_data, pending_id)
 
@@ -370,7 +345,7 @@ def execute_zk_trade(request):
             return JsonResponse({"status": "error", "message": "Network is busy. Please try again."}, status=503)
 
     except Exception as e:
-        print(f"[GATEWAY-DEBUG] 💥 CRITICAL ERROR: {str(e)}", flush=True)
+        print(f"[GATEWAY-DEBUG] CRITICAL ERROR: {str(e)}", flush=True)
         traceback.print_exc()
         return JsonResponse({"status": "error", "message": str(e)}, status=500)
 
@@ -428,15 +403,11 @@ def sync_accounts(request):
     try:
         last_id = int(request.GET.get('last_id', -1))
 
-        # Encrypted states are read from the chain (lastEncryptedState), so a
-        # client can recover its balance without trusting MongoDB. Only slots
-        # that have transacted carry an on-chain state; the rest return empty.
         updates = []
         for acc_id in range(max(last_id + 1, 0), 256):
             backup = exchange_contract.functions.getAccountBackup(acc_id).call()
             if not backup:
                 continue
-            # Match the legacy field format: bare hex, no 0x prefix.
             enc_hex = backup.hex()
             if enc_hex.startswith("0x"):
                 enc_hex = enc_hex[2:]
@@ -454,8 +425,6 @@ def sync_accounts(request):
 @csrf_exempt
 def zk_register_empty(request):
     try:
-        # First available (pool-owned, balance 0) slot in the tree, token-agnostic.
-        # Encrypted states read from the chain; user-owned slots skipped.
         priv_key_hex = os.environ.get("PRIVATE_KEY").replace('0x', '')
         for acc_id in range(32, 256):
             if r.sismember("user_owned_slots", acc_id):
@@ -491,7 +460,6 @@ def decommission_user_leaves(request):
 
 @csrf_exempt
 def debug_root_status(request):
-    """Returns the on-chain root — the single source of truth (MongoDB removed)."""
     if request.method != "GET":
         return JsonResponse({"error": "GET required"}, status=400)
     try:
@@ -506,8 +474,6 @@ def debug_root_status(request):
 
 @csrf_exempt
 def resync_root_from_chain(request):
-    """No-op retained for API compatibility: the chain is the sole source of truth,
-    so there is no off-chain root left to resync. Returns the current on-chain root."""
     if request.method != "POST":
         return JsonResponse({"error": "POST required"}, status=400)
     try:

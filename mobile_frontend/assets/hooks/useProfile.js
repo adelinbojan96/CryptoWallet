@@ -23,9 +23,8 @@ export const useProfile = (user, avatars, navigation) => {
 
     const [userData, setUserData] = useState({
         name: '@loading...',
-        email: '...',
-        memberSince: '...',
-        isVerified: false,
+        email: '',
+        memberSince: '',
         walletAddress: '',
         publicKey: ''
     });
@@ -50,42 +49,28 @@ export const useProfile = (user, avatars, navigation) => {
                     return;
                 }
 
-                const walletInfo = await WalletService.getOrCreateWallet();
+                 const [walletInfo, localEmail] = await Promise.all([
+                    WalletService.getWallet(),
+                    SecureStore.getItemAsync('user_email'),
+                ]);
 
-                const response = await fetch(`${process.env.EXPO_PUBLIC_GATEWAY_URL}/metadata/`, {
-                    method: 'GET',
-                    headers: {
-                        'Authorization': `Bearer ${token}`,
-                        'Content-Type': 'application/json'
-                    }
+                const response = await fetch(`${GATEWAY}/metadata/`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
                 });
+                if (!response.ok) return;
 
-                if (response.ok) {
-                    const data = await response.json();
-                    let displayEmail = data.email || 'Email Encrypted';
-
-                    if (displayEmail.length > 50) {
-                        try {
-                            const decrypted = await WalletService.decryptL1Data(displayEmail);
-                            displayEmail = decrypted.email || decrypted;
-                        } catch (decError) {}
-                    }
-
-                    setUserData({
-                        name: data.username,
-                        email: displayEmail,
-                        memberSince: data.memberSince || 'March 2026',
-                        isVerified: data.isVerified !== undefined ? data.isVerified : true,
-                        walletAddress: data.wallet_address || '',
-                        publicKey: walletInfo.publicKey || ''
-                    });
-
-                    if (data.avatar_id) {
-                        setSavedAvatarId(data.avatar_id);
-                    }
-                }
-            } catch (error) {
-                setLoading(false);
+                const data = await response.json();
+                setUserData({
+                    name: data.username,
+                    email: localEmail || '',
+                    memberSince: data.memberSince || '',
+                    walletAddress: data.wallet_address || '',
+                    publicKey: walletInfo?.publicKey || ''
+                });
+ 
+                if (data.avatar_id) setSavedAvatarId(data.avatar_id);
+            } catch (e) {
+                console.log('Profile load error:', e);
             } finally {
                 setLoading(false);
             }
@@ -189,23 +174,20 @@ export const useProfile = (user, avatars, navigation) => {
         }
     };
 
+
     const handleLogout = async () => {
         try {
-            const keysToRemove = [
+            await AsyncStorage.multiRemove([
                 '@smart_hash_map',
                 '@wallet_ui_cache',
                 '@assets_list_cache',
                 '@last_sync_time'
-            ];
-            await AsyncStorage.multiRemove(keysToRemove);
+            ]);
             await SecureStore.deleteItemAsync('jwt_token');
-
-            navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
-
         } catch (e) {
             console.log("Error at logout:", e);
-            navigation.navigate('Login');
         }
+        navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
     };
 
     const updateAvatarOnServer = async (avatarId) => {
@@ -316,7 +298,7 @@ export const useProfile = (user, avatars, navigation) => {
 
                                 const enclaveSecrets = {
                                     tokenId: asset.token_id.toString(),
-                                    amount: asset.raw_balance, // transferăm toți banii (chiar dacă sunt 0)
+                                    amount: asset.raw_balance, // transfer everything even if sum is 0.
                                     fee: "0", 
                                     senderBalance: asset.raw_balance,
                                     senderSalt: asset.salt || "0",
@@ -350,7 +332,7 @@ export const useProfile = (user, avatars, navigation) => {
                                     throw new Error(`ZK Proof failed for slot ${asset.account_id}: ${proofData.details || 'Unknown'}`);
                                 }
 
-                                // 🚨 REPARAT 2: Acum adăugăm token_id pentru a respecta standardul din reset_system.py
+                                // include token_id so the sender state matches the reset_system.py format
                                 const newSenderState = { 
                                     token_id: asset.token_id,
                                     balance: "0", 
@@ -390,7 +372,7 @@ export const useProfile = (user, avatars, navigation) => {
                                             publicSignals: proofData.publicSignals,
                                             enc_sender: encSender,
                                             enc_receiver: encReceiver,
-                                            enc_pool: encReceiver 
+                                            enc_pool: encReceiver
                                         }
                                     })
                                 });

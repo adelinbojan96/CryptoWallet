@@ -1,0 +1,8 @@
+docker exec actual_project-smart-contract-services-1 python -c "
+import os,json; from web3 import Web3; from dotenv import load_dotenv; load_dotenv()
+w3=Web3(Web3.HTTPProvider(os.environ['WEB3_PROVIDER']))
+c=w3.eth.contract(address=Web3.to_checksum_address(os.environ['EXCHANGE_ADDRESS']), abi=json.load(open('ZkPrivacyExchange_abi.json')))
+print('root  :', c.functions.stateRoot().call())
+print('leaves:', c.functions.getAllCommitments().call())          # all 256
+print('slot32:', c.functions.getAccountBackup(32).call().hex())   # encrypted state of a slot
+"

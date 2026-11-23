@@ -339,13 +339,19 @@ export default function CoinView({ route }) {
                 </View>
             </Modal>
 
-            {isTrading && (
+            <Modal
+                visible={isTrading}
+                transparent
+                animationType="fade"
+                statusBarTranslucent
+                navigationBarTranslucent
+            >
                 <View style={styles.loadingOverlay}>
                     <Image source={require('../assets/rotating_ethereum_cycle.gif')} style={styles.loadingGif} />
                     <Text style={styles.loadingText}>{tradeStatusText}</Text>
                     <Text style={styles.loadingSub}>This might take a while...</Text>
                 </View>
-            )}
+            </Modal>
         </KeyboardAvoidingView>
     );
 }
@@ -578,12 +584,12 @@ const styles = StyleSheet.create({
     },
 
     loadingOverlay: {
-        ...StyleSheet.absoluteFillObject,
-        backgroundColor: 'rgba(15,23,41,0.95)',
-        justifyContent: 'center',
-        alignItems: 'center',
-        zIndex: 999,
-    },
+    flex: 1,
+    backgroundColor: 'rgba(15,23,41,0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+
+},
     loadingGif:  { width: 140, height: 140 },
     loadingText: { marginTop: 20, color: ACCENT, fontSize: 14, fontWeight: '700', fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace'},
     loadingSub:  { color: '#64748B', fontSize: 12, marginTop: 8, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },

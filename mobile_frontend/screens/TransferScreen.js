@@ -630,9 +630,9 @@ const styles = StyleSheet.create({
     subText: { color: '#ece5e5', fontSize: 12, marginTop: 10, fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace' },
     starSegment: {
         position: 'absolute',
-        width: 4,               // Grosimea razei
-        height: 14,             // Lungimea razei
-        borderRadius: 2,        // Capete rotunjite
-        backgroundColor: '#C8E62E', // Culoarea ta Lime
+        width: 4,
+        height: 14,
+        borderRadius: 2,
+        backgroundColor: '#C8E62E',
     },
 });

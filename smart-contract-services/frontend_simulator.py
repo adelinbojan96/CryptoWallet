@@ -1,51 +1,47 @@
 import requests
 import json
 import ecies
-from coincurve.keys import PrivateKey
+from coincurve.keys import privatekey as privatekey
 
-GATEWAY_URL = "http://127.0.0.1:8088/api/gateway"
+gateway_url = "http://127.0.0.1:8088/api/gateway"
 
-print("=== 1. Generare Chei Locale (Pe 'telefonul' utilizatorului) ===")
-# Generăm un portofel nou local
-priv_key = PrivateKey()
+print("=== 1. local key generation (on the user's 'phone') ===")
+
+priv_key = privatekey()
 client_private_key = priv_key.to_hex()
-client_public_key = priv_key.public_key.format(compressed=False).hex()
+client_public_key = priv_key.public_key.format(compressed=false).hex()
 
-print(f"Private Key: {client_private_key}")
-print(f"Public Key:  0x{client_public_key}\n")
+print(f"private key: {client_private_key}")
+print(f"public key:  0x{client_public_key}\n")
 
-print("=== 2. Înregistrare pe Server (Trimitere Public Key) ===")
+print("=== 2. server registration (sending public key) ===")
 reg_response = requests.post(
-    f"{GATEWAY_URL}/zk-register/", 
+    f"{gateway_url}/zk-register/",
     json={"public_key": "0x" + client_public_key}
 )
 user_data = reg_response.json()
-print("Răspuns Server:", user_data)
+print("server response:", user_data)
 user_id = user_data.get("user_id")
 
 if not user_id:
-    print("Eroare la înregistrare. Oprește-te aici.")
+    print("registration error. stop here.")
     exit()
 
-print("\n=== 3. Cerere Balanță (Serverul ne dă date oarbe) ===")
-bal_response = requests.get(f"{GATEWAY_URL}/wallet/balance/{user_id}/")
+print("\n=== 3. balance request (server gives us encrypted data) ===")
+bal_response = requests.get(f"{gateway_url}/wallet/balance/{user_id}/")
 bal_data = bal_response.json()
 encrypted_hex = bal_data.get("encrypted_usd_state")
 
-print(f"Primit de la server (Encrypted): {encrypted_hex[:30]}...")
+print(f"received from server (encrypted): {encrypted_hex[:30]}...")
 
-print("\n=== 4. Decriptare Locală (Folosind Cheia Privată) ===")
+print("\n=== 4. local decryption (using the private key) ===")
 try:
-    # Transformăm hex-ul înapoi în bytes și decriptăm
     encrypted_bytes = bytes.fromhex(encrypted_hex)
     decrypted_bytes = ecies.decrypt(client_private_key, encrypted_bytes)
-    decrypted_state = json.loads(decrypted_bytes.decode('utf-8'))
-    
-    print("🔓 SUCCES! Date decriptate local:")
+    decrypted_state = json.loads(decrypted_bytes.decode("utf-8"))
+
+    print("success! data decrypted locally:")
     print(json.dumps(decrypted_state, indent=4))
-    
-    # Acum aplicația ta știe că are 500 USD (cu 18 zecimale)
-    # Aici poți împărți la 10**18 pentru a afișa "500.00 USD" în interfață
-    
-except Exception as e:
-    print(f"Eroare la decriptare: {e}")
+
+except exception as e:
+    print(f"decryption error: {e}")

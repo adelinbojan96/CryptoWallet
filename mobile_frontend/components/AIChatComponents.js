@@ -52,20 +52,20 @@ const FloatingTerm = ({ text, left, top, delay, duration, size }) => {
   const anim = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.delay(delay),
+    const animation = Animated.sequence([
+      Animated.delay(delay),
+      Animated.loop(
         Animated.timing(anim, {
           toValue: 1,
           duration,
           useNativeDriver: true
         })
-      ])
-    );
+      )
+    ]);
 
-    loop.start();
+    animation.start();
 
-    return () => loop.stop();
+    return () => animation.stop();
   }, [anim, delay, duration]);
 
   const translateY = anim.interpolate({

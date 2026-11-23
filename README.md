@@ -16,3 +16,10 @@ ANDROID_EMU_OPENGL_ENGINE=desktop /opt/android-sdk/emulator/emulator -avd DroidP
 comanda pt docker:
 sudo systemctl start docker
 docker compose up --build
+
+
+fix pentru time ul linux arch:
+sudo systemctl enable --now systemd-timesyncd
+sudo timedatectl set-ntp true
+sleep 15
+timedatectl

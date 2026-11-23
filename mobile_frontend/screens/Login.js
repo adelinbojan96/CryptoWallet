@@ -88,10 +88,7 @@ export default function Login({ navigation }) {
             alert("Network connection error. Ensure Tailscale is active.");
         }
     };
-    
-    const handleGoogleLogin = async () => {
-        alert("Google Authentication coming soon!");
-    };
+
 
     const handleVerifyImport = async () => {
         if (!importedPrivateKey) {

@@ -1,6 +1,0 @@
-TODO:
-
-1) finalizeaza proiect
-2) fa arhitectura sistem
-3) fa poster ul pentru prezentare
-4) fa mini proiectelul pentru jetbrains

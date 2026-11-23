@@ -11,7 +11,6 @@ module.exports = function (api) {
                     allowUndefined: true,
                 },
             ],
-            'nativewind/babel',
             'react-native-reanimated/plugin',
         ],
     };

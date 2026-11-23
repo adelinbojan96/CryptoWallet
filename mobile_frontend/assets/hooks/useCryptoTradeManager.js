@@ -141,13 +141,13 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 throw new Error(submitData.message || "Blockchain validation failed.");
             }
 
-            // === CELERY ASYNC POLLING LOGIC ===
+            // poll the server until the Celery task settles
             if (submitData.status === 'processing') {
                 console.log(`[DEBUG] Celery Task Queued. Pending ID: ${submitData.pending_id}. Polling server...`);
-                setTradeStatusText('Mining on blockchain (can take up to 2 min)...');
+                setTradeStatusText('It can take up to 2 min...');
 
                 const pollStart = Date.now();
-                const POLL_TIMEOUT_MS = 120000; // 2 minutes
+                const POLL_TIMEOUT_MS = 120000;
 
                 while (true) {
                     if (Date.now() - pollStart > POLL_TIMEOUT_MS) {
@@ -206,7 +206,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
         const amountWeiToSend = isUsdToCoin ? usdWei : cryptoWei;
         const senderBalance = isUsdToCoin ? usdAsset?.raw_balance : targetCrypto?.raw_balance;
 
-        if (BigInt(senderBalance || 0) < BigInt(amountWeiToSend)) {
+        if ( BigInt(senderBalance || 0) < BigInt(amountWeiToSend) ) {
             Alert.alert("Error", "Insufficient balance for this trade!");
             return;
         }
@@ -232,7 +232,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
             };
 
             if (isUsdToCoin) {
-                // ================= BUY (USD -> CRYPTO) =================
+                // Buy: USD -> crypto
                 setTradeStatusText('Preparing USD transaction...');
                 
                 const usdPoolResp = await fetch(`${GATEWAY_URL}/pool-status/?token_id=0`, {
@@ -290,7 +290,7 @@ export const useCryptoTradeManager = (user, usdAsset, targetCrypto, coin, topAmo
                 await executeSingleZkpTransfer({ id: coin.token_id }, poolCryptoProfile, myTargetCryptoProfile, cryptoWei); 
 
             } else {
-                // ================= SELL (CRYPTO -> USD) =================
+                // Sell: crypto -> USD
                 if (myCryptoProfile.accountId === 0 || BigInt(myCryptoProfile.balance) === 0n) {
                     throw new Error(`Could not find your ${coin.symbol.toUpperCase()} slot to sell from.`);
                 }

@@ -3,10 +3,13 @@ import 'react-native-get-random-values';
 import { StyleSheet, DeviceEventEmitter } from 'react-native';
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { NavigationContainer } from "@react-navigation/native";
-import * as Notifications from 'expo-notifications';
+import Constants from 'expo-constants';
+const isExpoGo = Constants.executionEnvironment === 'storeClient';
+const Notifications = isExpoGo ? null : require('expo-notifications');
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useEffect } from 'react';
-import { GestureHandlerRootView } from 'react-native-gesture-handler'; 
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import Login from "./screens/Login";
 import Register from "./screens/Register";
@@ -33,18 +36,21 @@ if (typeof global.TextDecoder === 'undefined') {
     global.TextDecoder = TextDecoder;
 }
 
-Notifications.setNotificationHandler({
-    handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldPlaySound: true,
-        shouldSetBadge: true,
-    }),
-});
+if (Notifications) {
+    Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+            shouldShowAlert: true,
+            shouldPlaySound: true,
+            shouldSetBadge: true,
+        }),
+    });
+}
 
 const Stack = createNativeStackNavigator();
 
 export default function App() {
     useEffect(() => {
+        if (!Notifications) return;
         const processNotificationData = async (data) => {
             if (data && data.type === "PAYMENT_RECEIVED") {
                 try {
@@ -108,6 +114,7 @@ export default function App() {
     return (
         // WRAP THE ENTIRE APP HERE with flex: 1
         <GestureHandlerRootView style={{ flex: 1 }}>
+            <SafeAreaProvider>
             <AuthProvider>
                 <NavigationContainer>
                     <Stack.Navigator>
@@ -172,6 +179,7 @@ export default function App() {
                     </Stack.Navigator>
                 </NavigationContainer>
             </AuthProvider>
+            </SafeAreaProvider>
         </GestureHandlerRootView>
     );
 }

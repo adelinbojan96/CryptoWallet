@@ -48,12 +48,9 @@ class ConnectionManager:
 
 manager = ConnectionManager()
 
-# Shared Redis client (set in lifespan) used to persist/replay missed notifications.
 redis_client = None
 
 async def replay_pending(user_id: int, websocket):
-    """On (re)connect, flush any notifications that were queued while the user was
-    offline, then clear the queue so they are delivered exactly once."""
     if redis_client is None:
         return
     key = f"pending_notifs:{user_id}"
@@ -93,16 +90,13 @@ async def rabbit_listener():
                     async for message in queue_iter:
                         async with message.process():
                             data = json.loads(message.body)
-                            # Static relational IDs are no longer in the broker payload.
-                            # For transfer_request messages, resolve the recipient via the
-                            # ephemeral Redis key written by the gateway at dispatch time.
+
                             user_id = data.get("target_user_id") or data.get("user_id")
                             if not user_id and data.get("pending_id"):
                                 user_id = await redis_client.get(f"notif_route:{data['pending_id']}")
                             if user_id:
                                 delivered = await manager.send_notification(int(user_id), data)
-                                # Delivered live -> drop the offline copy so the user
-                                # doesn't see it again when they next reconnect.
+
                                 if delivered and data.get("type") == "transfer_request":
                                     try:
                                         await redis_client.lrem(f"pending_notifs:{user_id}", 0, json.dumps(data))
@@ -152,7 +146,7 @@ app = FastAPI(lifespan=lifespan)
 @app.websocket("/ws/notifications/{user_id}")
 async def websocket_endpoint(websocket: WebSocket, user_id: int):
     await manager.connect(user_id, websocket)
-    # Deliver anything that arrived while this user was offline.
+
     await replay_pending(user_id, websocket)
     try:
         while True:
