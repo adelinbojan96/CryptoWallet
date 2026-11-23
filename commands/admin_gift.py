@@ -1,12 +1,9 @@
-import os, json, requests, ecies, traceback, hashlib
-from typing import Optional
+import os, json, requests, ecies, traceback
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 from web3 import Web3
-from coincurve import PrivateKey as CCPrivateKey
-import psycopg2
-from cryptography.fernet import Fernet
+from coincurve import PrivateKey as CCPrivateKey, PublicKey as CCPublicKey
 
 from hash_client import HashDaemon, HashDaemonError, uint
 
@@ -76,28 +73,15 @@ def read_operator_state(acc_id):
         return None
 
 
-SUPABASE_DB_URL = os.environ.get("SUPABASE_DB_URL")
-FERNET_KEY = os.environ.get("FERNET_KEY")
-db_cipher = Fernet(FERNET_KEY.encode()) if FERNET_KEY else None
-
-def resolve_public_key(wallet_address: str) -> str:
-    if not (SUPABASE_DB_URL and db_cipher):
-        raise HTTPException(status_code=500, detail="SUPABASE_DB_URL/FERNET_KEY not configured for wallet lookup")
-
-    wallet_hash = hashlib.sha256(wallet_address.lower().encode()).hexdigest()
-    conn = psycopg2.connect(SUPABASE_DB_URL)
+def contact_card_key(public_key_hex: str) -> str:
+    """Recipient's ECIES key from their contact card (level C: no lookup at the gateway).
+    Must be a valid secp256k1 point; returned as uncompressed hex without 0x."""
+    h = public_key_hex.strip()
+    h = h[2:] if h.lower().startswith("0x") else h
     try:
-        with conn.cursor() as cur:
-            cur.execute("SELECT public_key FROM gateway_userprofile WHERE wallet_hash = %s", (wallet_hash,))
-            row = cur.fetchone()
-    finally:
-        conn.close()
-    if not row or not row[0]:
-        raise HTTPException(status_code=404, detail="No registered wallet found for that address")
-    pub = db_cipher.decrypt(row[0].encode()).decode()
-    if not pub:
-        raise HTTPException(status_code=500, detail="Stored public key could not be decrypted")
-    return pub
+        return CCPublicKey(bytes.fromhex(h)).format(False).hex()
+    except Exception:
+        raise HTTPException(status_code=400, detail="public_key is not a valid secp256k1 public key")
 
 
 def request_pool_signature(pool_nonce, receiver_owner_hash):
@@ -133,7 +117,7 @@ def request_proof(encrypted_payload_hex, s_idx, r_idx):
         raise HTTPException(status_code=503, detail=f"enclave busy ({resp.status_code}): {detail}",
                             headers={"Retry-After": resp.headers.get("Retry-After", "5")})
     if resp.status_code == 400:
-        raise HTTPException(status_code=400, detail=f"proof rejected: {detail}")
+        raise HTTPException(status_code=400, detail=detail)  # already says why (e.g. "proof rejected: ...")
     # 401 = misconfigured ENCLAVE_CALLER_TOKEN, 5xx = enclave fault: both are our problem
     raise HTTPException(status_code=502, detail=f"enclave error ({resp.status_code}): {detail}")
 
@@ -176,8 +160,8 @@ class ReceiverSignature(BaseModel):
 
 class GiftRequest(BaseModel):
     account_id: int = Field(ge=32, lt=256)          # an unowned user slot for token 0
-    wallet_address: Optional[str] = None
-    public_key: Optional[str] = None                # receiver's ECIES key (encrypts the new state)
+    # recipient's ECIES key from their contact card; encrypts their new slot state
+    public_key: str = Field(min_length=66, max_length=132)
     # Circuit v2 receiver consent: the receiver's BabyJubJub key and its EdDSA signature over
     # M_r = Poseidon(tokenId=0, receiverNonce, senderId=0, amount=500e18)
     receiver_ax: str
@@ -188,9 +172,7 @@ class GiftRequest(BaseModel):
 @app.post("/api/give-gift")
 def give_gift_api(req: GiftRequest):
     try:
-        receiver_public_key = resolve_public_key(req.wallet_address) if req.wallet_address else req.public_key
-        if not receiver_public_key:
-            raise HTTPException(status_code=400, detail="Provide either wallet_address or public_key")
+        receiver_public_key = contact_card_key(req.public_key)
 
         try:
             r_ax, r_ay = uint(req.receiver_ax, "receiver_ax"), uint(req.receiver_ay, "receiver_ay")

@@ -8,8 +8,9 @@ the operator's signature, exactly like a user's slot needs the user's.
 Access control (both are required):
   * X-Internal-Token  -- checked by InternalServiceAuthMiddleware (shared secret).
   * X-Pool-Signer-Token == POOL_SIGNER_TOKEN -- a secret of its own, given ONLY to the
-    enclave (zkp_calculator_backend) and commands. The gateway also holds the internal
-    token, so the internal token alone must never be enough to sign pool payouts.
+    services that request pool signatures: commands today, the enclave from phase G on.
+    Never the gateway: it holds the internal token, so the internal token alone must
+    never be enough to sign pool payouts.
 
 Policy (until a real pricing / atomic-swap policy exists -- TODO, phase G):
   * only pool slots 0..31, and slot i only for token i;

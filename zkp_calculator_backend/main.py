@@ -160,8 +160,9 @@ def run_prover(zk_input, req_id):
             # witness generation fails when a circuit constraint (signature, ownership,
             # range) is not satisfied: that's the caller's input, not a server fault
             err = (e.stderr or b"").decode(errors="replace").strip().splitlines()
-            reason = next((l for l in err if "Error in template" in l), "constraint not satisfied")
-            raise BadRequest(f"proof rejected: {reason.strip()}")
+            # innermost template first, the failing Trade line last
+            chain = [l.strip() for l in err if "Error in template" in l]
+            raise BadRequest("proof rejected: " + (" <- ".join(chain) or "constraint not satisfied"))
         subprocess.run(["snarkjs", "groth16", "prove", "trade_final.zkey", wtns, pf, pub],
                        check=True, capture_output=True, timeout=300)
         with open(pf) as f:

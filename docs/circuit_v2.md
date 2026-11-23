@@ -1,8 +1,10 @@
 # Circuit v2: owner-bound transfers
 
-Status: circuit, contract, hashing code and the pool signer are implemented and tested.
-The mobile client (phase F) and envelope pairing in the enclave (phase G) still have to
-follow the interface below.
+Status: deployed on the dev chain and verified (phase H, 2026-11-23). Every attack in
+`docs/evidence/attacks_v2.txt` fails at the intended constraint or with `Only owner`, and
+the real gift path in `docs/evidence/gift_v2.txt` (commands → pool signer → enclave →
+operator) succeeds. The mobile client (phase F) and envelope pairing in the enclave
+(phase G) still have to follow the interface below.
 
 ## Why
 
@@ -105,8 +107,10 @@ body:    {"role": "sender"|"receiver", "slot": 0..31, "tokenId": =slot, "nonce":
 200:     {"Ax", "Ay", "R8x", "R8y", "S", "owner_hash"}
 ```
 
-* `POOL_SIGNER_TOKEN` exists only in the enclave's and commands' env, never in the gateway's.
-  The gateway holds `INTERNAL_SERVICE_SECRET`, so that alone must never be enough to sign payouts.
+* `POOL_SIGNER_TOKEN` exists only in the commands service's env (and smart-contract-services,
+  which verifies it). The enclave gets it in phase G, when it starts requesting pool
+  signatures itself. It never goes in the gateway's env: the gateway holds
+  `INTERNAL_SERVICE_SECRET`, so that alone must never be enough to sign payouts.
 * The signer refuses a nonce other than the pool's current on-chain nonce. It also refuses
   when the pool's state doesn't match its on-chain leaf.
 * **TODO (G):** pricing and atomic-swap policy. Until then sender-role payouts are capped
@@ -159,3 +163,11 @@ commands and zkp_calculator_backend.
 | `python test/test_contract.py -v` | real v2 proof on an in-memory EVM; setup lock; onlyOwner; tamper; replay |
 | `python manage.py test zk_bridge` | pool signer: tokens, cap, nonce, slot rules |
 | `python attacks/run_attacks.py --label v2` | phase H attacks on the dev chain → `docs/evidence/attacks_v2.txt` |
+| `python attacks/gift_e2e.py` (services running) | real gift path plus forged consent, owned slot and bad key cases → `docs/evidence/gift_v2.txt` |
+
+## Deploying
+
+`deploy.py` pads the gas estimate and fails loudly if a deployed address has no code. On
+2026-11-23 the persisted Ganache DB (`./ganache_data`) began accepting contract creations
+with status 1 but storing no code; a fresh DB fixed it. Stop `celery-worker` and `commands`
+before `deploy.py` / `reset_system.py` so nothing else sends operator transactions.

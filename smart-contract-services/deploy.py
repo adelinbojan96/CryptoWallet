@@ -49,31 +49,39 @@ chain_id = w3.eth.chain_id
 my_address = os.environ.get("MY_ADDRESS")
 private_key = os.environ.get("PRIVATE_KEY")
 
+def deploy(constructor_call, name):
+    """Deploy with a gas margin and verify the code landed.
+
+    Ganache can report status 1 for a CREATE whose code-deposit step ran out of gas and
+    store no code. build_transaction's estimate is exact, so a deploy sent with exactly
+    the estimate can silently produce a codeless contract. Pad it and check."""
+    estimate = constructor_call.estimate_gas({"from": my_address})
+    tx = constructor_call.build_transaction({
+        "chainId": chain_id,
+        "gasPrice": w3.eth.gas_price,
+        "from": my_address,
+        "gas": int(estimate * 1.5),
+        "nonce": w3.eth.get_transaction_count(my_address, "pending"),
+    })
+    signed = w3.eth.account.sign_transaction(tx, private_key=private_key)
+    receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed.raw_transaction))
+    code = w3.eth.get_code(receipt.contractAddress) if receipt.contractAddress else b""
+    if receipt.status != 1 or len(code) == 0:
+        raise SystemExit(f"{name} deploy FAILED: status={receipt.status}, code bytes={len(code)}, "
+                         f"gasUsed={receipt.gasUsed}/{tx['gas']}. Nothing was written to .env.")
+    print(f"{name} deployed at {receipt.contractAddress} ({len(code)} code bytes, gas {receipt.gasUsed}/{tx['gas']})")
+    return receipt
+
+
 v_bytecode = compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["evm"]["bytecode"]["object"]
 v_abi = compiled_sol["contracts"]["Verifier.sol"]["Groth16Verifier"]["abi"]
 VerifierContract = w3.eth.contract(abi=v_abi, bytecode=v_bytecode)
-
-tx = VerifierContract.constructor().build_transaction({
-    "chainId": chain_id,
-    "gasPrice": w3.eth.gas_price,
-    "from": my_address,
-    "nonce": w3.eth.get_transaction_count(my_address)
-})
-signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
-v_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
+v_receipt = deploy(VerifierContract.constructor(), "Groth16Verifier")
 
 e_bytecode = compiled_sol["contracts"]["ZkPrivacyExchange.sol"]["ZkPrivacyExchange"]["evm"]["bytecode"]["object"]
 e_abi = compiled_sol["contracts"]["ZkPrivacyExchange.sol"]["ZkPrivacyExchange"]["abi"]
 ExchangeContract = w3.eth.contract(abi=e_abi, bytecode=e_bytecode)
-
-tx = ExchangeContract.constructor(v_receipt.contractAddress).build_transaction({
-    "chainId": chain_id,
-    "gasPrice": w3.eth.gas_price,
-    "from": my_address,
-    "nonce": w3.eth.get_transaction_count(my_address)
-})
-signed_tx = w3.eth.account.sign_transaction(tx, private_key=private_key)
-e_receipt = w3.eth.wait_for_transaction_receipt(w3.eth.send_raw_transaction(signed_tx.raw_transaction))
+e_receipt = deploy(ExchangeContract.constructor(v_receipt.contractAddress), "ZkPrivacyExchange")
 
 with open("ZkPrivacyExchange_abi.json", "w") as f:
     json.dump(e_abi, f)

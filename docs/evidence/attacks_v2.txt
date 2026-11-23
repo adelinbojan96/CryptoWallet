@@ -1,0 +1,21 @@
+# Attack run 'v2' -- chain 1337, block 24
+# contract 0xCD65aa46E350902Fb914EAFF169d339a41aADdBe, stateRoot 16268521642352703347847600766106619284992413319115409562851418639033091276190, setupDone True
+   pool slot 0 balance 1,000,000,000.00, receiver slot 32 (unowned)
+
+== Attack 1: valid, fully signed proof submitted from a foreign account
+   proof produced; submitting from 0x611f86e8EF547cF4c4F8D88c7F86EF50599fe773 (operator is 0xA6a653944c9e7CA37248DdEcF1b22F106c9e4025)
+   RESULT: ATTACK FAILED -- reverted: {'message': 'VM Exception while processing transaction: revert Only owner', 'stack': 'CallError: VM Exception while processing transaction: revert Only owner\n    at Blockchain.simulateTransaction (/home/adelinbojan/.nvm/versions/node/v22.23.5/lib/node_modules/ganache/dist/node/1.js:2:100650)', 'code': -32000, 'name': 'CallError', 'data': '0x08c379a00000000000000000000000000000000000000000000000000000000000000020000000000000000000000000000000000000000000000000000000000000000a4f6e6c79206f776e657200000000000000000000000000000000000000000000'}
+
+== Attack 2: field-negative amount (amount = p - k, fee = k), all signatures valid
+   RESULT: ATTACK FAILED -- witness generation failed: Error in template Num2Bits_0 line: 38 <- Error in template Trade_258 line: 169
+
+== Attack 3a: full witness of the pool slot, attacker signs as sender with own key
+   RESULT: ATTACK FAILED -- witness generation failed: Error in template ForceEqualIfEnabled_171 line: 56 <- Error in template EdDSAPoseidonVerifier_172 line: 117 <- Error in template Trade_258 line: 225
+
+== Attack 3b: full witness, receiver consent forged by attacker
+   RESULT: ATTACK FAILED -- witness generation failed: Error in template ForceEqualIfEnabled_171 line: 56 <- Error in template EdDSAPoseidonVerifier_172 line: 117 <- Error in template Trade_258 line: 241
+
+== Control: same legitimate transfer, submitted by the operator
+   RESULT: control OK -- tx da6bcb149cbb866d445ec1da883f8f4fc5c54e8f508bd338db00c9c194e1c9a8; slot 32 now owned by the user key: True
+
+# final stateRoot 13629099715433519604073449109297040091345434485284990388467600433219362425222
