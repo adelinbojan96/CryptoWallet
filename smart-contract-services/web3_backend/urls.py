@@ -17,6 +17,7 @@ from zk_bridge.views import (
     debug_root_status,
     resync_root_from_chain,
 )
+from zk_bridge.operator_signer import pool_sign
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -32,6 +33,8 @@ urlpatterns = [
     path('api/check-tx-status/<str:pending_id>/', check_tx_status, name='check_tx_status'),
     path('api/debug/root-status/', debug_root_status, name='debug_root_status'),
     path('api/debug/resync-root/', resync_root_from_chain, name='resync_root'),
+    # operator (pool) EdDSA signer -- needs X-Pool-Signer-Token on top of X-Internal-Token
+    path('api/pool/sign/', pool_sign, name='pool_sign'),
 ]
 
 if settings.STATICFILES_DIRS:

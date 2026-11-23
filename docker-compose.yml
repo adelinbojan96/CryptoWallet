@@ -73,8 +73,9 @@ services:
 
   zkp-calculator:
     build: ./zkp_calculator_backend
-    ports:
-      - "8002:8002"
+    # enclave: reachable only from containers on the compose network, never from the host
+    expose:
+      - "8002"
     volumes:
       - ./zkp_calculator_backend:/app
       - /app/node_modules

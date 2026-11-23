@@ -1,3 +1,4 @@
+
 pragma solidity ^0.8.0;
 
 interface IVerifier {
@@ -16,8 +17,17 @@ contract ZkPrivacyExchange {
     // tree operator
     address public owner;
 
+    // set once by finalizeSetup(); afterwards the state can only change through proofs
+    bool public setupDone;
+
     modifier onlyOwner() {
         require(msg.sender == owner, "Only owner");
+        _;
+    }
+
+    modifier duringSetup() {
+        require(msg.sender == owner, "Only owner");
+        require(!setupDone, "Setup already finalized");
         _;
     }
 
@@ -40,15 +50,21 @@ contract ZkPrivacyExchange {
         owner = msg.sender;
     }
 
-    function initializeState(uint256 _root) external onlyOwner {
+    function initializeState(uint256 _root) external duringSetup {
         stateRoot = _root;
+    }
+
+    // locks initializeState / seedCommitments / seedEncryptedStates forever
+    function finalizeSetup() external duringSetup {
+        require(stateRoot != 0, "Root not initialized");
+        setupDone = true;
     }
 
     // seed commitments
     function seedCommitments(
         uint256 startId,
         uint256[] calldata comms
-    ) external onlyOwner {
+    ) external duringSetup {
         for (uint256 i = 0; i < comms.length; i++) {
             commitments[startId + i] = comms[i];
         }
@@ -69,7 +85,7 @@ contract ZkPrivacyExchange {
     function seedEncryptedStates(
         uint256 startId,
         bytes[] calldata states
-    ) external onlyOwner {
+    ) external duringSetup {
         for (uint256 i = 0; i < states.length; i++) {
             lastEncryptedState[startId + i] = states[i];
         }
@@ -82,7 +98,10 @@ contract ZkPrivacyExchange {
         uint[8] calldata pubSignals,
         bytes calldata encryptedSenderData,
         bytes calldata encryptedReceiverData
-    ) external {
+    ) external onlyOwner {
+        // Operator-only submission: stops front-running of the encrypted blobs. The
+        // operator cannot steal: v2 proofs need the owners' EdDSA signatures.
+        require(setupDone, "Setup not finalized");
         require(
             verifier.verifyProof(_pA, _pB, _pC, pubSignals),
                 "REVERT: Invalid Groth16 proof! (Mathematical verification failed)"

@@ -3,5 +3,10 @@
     "buffer": "^6.0.3",
     "circomlib": "^2.0.5",
     "circomlibjs": "^0.1.7"
+  },
+  "devDependencies": {
+    "chai": "^4.5.0",
+    "circom_tester": "^0.0.24",
+    "mocha": "^10.8.2"
   }
 }
