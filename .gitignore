@@ -26,3 +26,6 @@ static/
 .vscode/
 .idea/
 
+ganache_data/
+node_modules/
+ganache_data.bak/
